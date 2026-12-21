@@ -1,0 +1,306 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { createWorker } from '../src/index.ts';
+import type { PushMessage, PushTransport } from '../src/notifications.ts';
+import {
+  DEFAULT_CONFIG,
+  isOlderThanDays,
+  parseConfigList,
+  type SheetSnapshotData,
+  type SheetsRepository,
+} from '../src/sheets.ts';
+import type {
+  Env,
+  Expense,
+  GroceryItem,
+  KVStore,
+  NoteItem,
+  SyncSnapshot,
+  TaskItem,
+} from '../src/types.ts';
+
+function createMemoryKv(): KVStore {
+  const map = new Map<string, string>();
+  return {
+    async get(k) {
+      return map.get(k) ?? null;
+    },
+    async put(k, v) {
+      map.set(k, v);
+    },
+    async delete(k) {
+      map.delete(k);
+    },
+  };
+}
+
+class MemorySheetsRepository implements SheetsRepository {
+  data: SheetSnapshotData = {
+    config: { ...DEFAULT_CONFIG, stores: [...DEFAULT_CONFIG.stores], note_tags: [...DEFAULT_CONFIG.note_tags] },
+    expenses: [],
+    groceries: [],
+    tasks: [],
+    notes: [],
+  };
+
+  async readAll(): Promise<SheetSnapshotData> {
+    return structuredClone(this.data);
+  }
+
+  async upsertExpense(e: Expense): Promise<void> {
+    const idx = this.data.expenses.findIndex((x) => x.id === e.id);
+    if (idx >= 0) this.data.expenses[idx] = e;
+    else this.data.expenses.push(e);
+  }
+
+  async deleteExpense(id: string): Promise<boolean> {
+    const before = this.data.expenses.length;
+    this.data.expenses = this.data.expenses.filter((x) => x.id !== id);
+    return this.data.expenses.length < before;
+  }
+
+  async upsertGrocery(g: GroceryItem): Promise<void> {
+    const idx = this.data.groceries.findIndex((x) => x.id === g.id);
+    if (idx >= 0) this.data.groceries[idx] = g;
+    else this.data.groceries.push(g);
+  }
+
+  async deleteGrocery(id: string): Promise<boolean> {
+    const before = this.data.groceries.length;
+    this.data.groceries = this.data.groceries.filter((x) => x.id !== id);
+    return this.data.groceries.length < before;
+  }
+
+  async upsertTask(t: TaskItem): Promise<void> {
+    const idx = this.data.tasks.findIndex((x) => x.id === t.id);
+    if (idx >= 0) this.data.tasks[idx] = t;
+    else this.data.tasks.push(t);
+  }
+
+  async deleteTask(id: string): Promise<boolean> {
+    const before = this.data.tasks.length;
+    this.data.tasks = this.data.tasks.filter((x) => x.id !== id);
+    return this.data.tasks.length < before;
+  }
+
+  async upsertNote(n: NoteItem): Promise<void> {
+    const idx = this.data.notes.findIndex((x) => x.id === n.id);
+    if (idx >= 0) this.data.notes[idx] = n;
+    else this.data.notes.push(n);
+  }
+
+  async deleteNote(id: string): Promise<boolean> {
+    const before = this.data.notes.length;
+    this.data.notes = this.data.notes.filter((x) => x.id !== id);
+    return this.data.notes.length < before;
+  }
+
+  async setConfigValue(key: string, value: string): Promise<void> {
+    if (key === 'latest_version') this.data.config.latest_version = value;
+    else if (key === 'apk_download_url') this.data.config.apk_download_url = value;
+    else if (key === 'stores') this.data.config.stores = parseConfigList(value, DEFAULT_CONFIG.stores);
+    else if (key === 'note_tags') this.data.config.note_tags = parseConfigList(value, DEFAULT_CONFIG.note_tags);
+    else if (key === 'aisles') this.data.config.aisles = parseConfigList(value, DEFAULT_CONFIG.aisles);
+    else if (key === 'expense_categories') {
+      this.data.config.expense_categories = parseConfigList(value, DEFAULT_CONFIG.expense_categories);
+    }
+  }
+
+  async archiveOldDoneItems(olderThanDays: number, now = new Date()) {
+    const keepGroceries: GroceryItem[] = [];
+    let archivedGroceries = 0;
+    for (const g of this.data.groceries) {
+      if (g.status === 'done' && isOlderThanDays(g.updated_at, olderThanDays, now)) {
+        archivedGroceries++;
+      } else {
+        keepGroceries.push(g);
+      }
+    }
+    this.data.groceries = keepGroceries;
+
+    const keepTasks: TaskItem[] = [];
+    let archivedTasks = 0;
+    for (const t of this.data.tasks) {
+      if (t.status === 'done' && isOlderThanDays(t.updated_at, olderThanDays, now)) {
+        archivedTasks++;
+      } else {
+        keepTasks.push(t);
+      }
+    }
+    this.data.tasks = keepTasks;
+    return { archivedGroceries, archivedTasks };
+  }
+}
+
+describe('Duo Hub Worker E2E', () => {
+  it('handles sync, CRUD, extensible stores, version gating, notifications, and archive cron', async () => {
+    const kv = createMemoryKv();
+    const sheets = new MemorySheetsRepository();
+    const pushed: PushMessage[] = [];
+    const transport: PushTransport = {
+      async send(_token, msg) {
+        pushed.push(msg);
+      },
+    };
+
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes('frankfurter.app')) {
+        return new Response(JSON.stringify({ rates: { EUR: 1.06383, USD: 1.13636 } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('not mocked', { status: 404 });
+    };
+
+    const worker = createWorker({
+      createSheets: () => sheets,
+      createPushTransport: () => transport,
+      fetchImpl: mockFetch,
+      now: () => new Date('2026-12-21T10:00:00Z'),
+    });
+
+    const env: Env = {
+      DUO_HUB_KV: kv,
+      SPREADSHEET_ID: 'sheet-1',
+      GOOGLE_SERVICE_ACCOUNT_JSON: '{}',
+      PARTNER_A_TOKEN: 'tok-a',
+      PARTNER_B_TOKEN: 'tok-b',
+      ADMIN_TOKEN: 'tok-admin',
+      TIMEZONE: 'Europe/Zurich',
+    };
+
+    // Register Partner B's FCM token
+    const fcmResp = await worker.fetch(
+      new Request('https://api.example/api/devices/fcm', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer tok-b', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fcm_token: 'device-b-fcm' }),
+      }),
+      env,
+    );
+    assert.equal(fcmResp.status, 200);
+
+    // Partner A adds a EUR expense -> converts to CHF & pushes notification to Partner B
+    const expResp = await worker.fetch(
+      new Request('https://api.example/api/expenses', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer tok-a',
+          'Content-Type': 'application/json',
+          'X-App-Version': '1.0.0',
+        },
+        body: JSON.stringify({
+          title: 'Ski tickets',
+          orig_amount: 100,
+          orig_currency: 'EUR',
+          paid_by: 'p1',
+          split_type: '50/50',
+          category: 'Fun',
+        }),
+      }),
+      env,
+    );
+    assert.equal(expResp.status, 201);
+    assert.equal(pushed.length, 1);
+    assert.equal(pushed[0].to, 'p2');
+    assert.equal(pushed[0].rule, 'expense_added');
+
+    // Partner A adds an urgent grocery in a brand-new custom store "Lidl"
+    const grocResp = await worker.fetch(
+      new Request('https://api.example/api/groceries', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer tok-a',
+          'Content-Type': 'application/json',
+          'X-App-Version': '1.0.0',
+        },
+        body: JSON.stringify({
+          item: 'Oat milk',
+          qty: '2L',
+          priority: 'high',
+          store: 'Lidl',
+          aisle: 'Dairy & Eggs',
+        }),
+      }),
+      env,
+    );
+    assert.equal(grocResp.status, 201);
+    assert.ok(sheets.data.config.stores.includes('Lidl'));
+    assert.equal(pushed.length, 2);
+    assert.equal(pushed[1].rule, 'grocery_added_high');
+
+    // CI bumps latest_version to 1.1.0 via /admin/release
+    const relResp = await worker.fetch(
+      new Request('https://api.example/admin/release', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer tok-admin', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ version: 'v1.1.0' }),
+      }),
+      env,
+    );
+    assert.equal(relResp.status, 200);
+
+    // Sync still works for old app 1.0.0, reporting update_required
+    const syncResp = await worker.fetch(
+      new Request('https://api.example/api/sync', {
+        headers: { Authorization: 'Bearer tok-b', 'X-App-Version': '1.0.0' },
+      }),
+      env,
+    );
+    assert.equal(syncResp.status, 200);
+    const snap = (await syncResp.json()) as SyncSnapshot;
+    assert.equal(snap.me, 'p2');
+    assert.equal(snap.version.status, 'update_required');
+    assert.equal(snap.version.download_url, 'https://api.example/download/latest.apk');
+    assert.equal(snap.balance.net_p1_chf, 47);
+
+    // Outdated minor version 1.0.0 is blocked from writing (426 Upgrade Required)
+    const blockedWrite = await worker.fetch(
+      new Request('https://api.example/api/tasks', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer tok-b',
+          'Content-Type': 'application/json',
+          'X-App-Version': '1.0.0',
+        },
+        body: JSON.stringify({ title: 'Book dentist', assignee: 'p2' }),
+      }),
+      env,
+    );
+    assert.equal(blockedWrite.status, 426);
+
+    // Patch-behind version (1.1.0 vs 1.1.2) is ALLOWED to write
+    sheets.data.config.latest_version = '1.1.2';
+    const patchWrite = await worker.fetch(
+      new Request('https://api.example/api/tasks', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer tok-b',
+          'Content-Type': 'application/json',
+          'X-App-Version': '1.1.0',
+        },
+        body: JSON.stringify({ title: 'Book dentist', assignee: 'p2', due_date: '2026-12-21' }),
+      }),
+      env,
+    );
+    assert.equal(patchWrite.status, 201);
+
+    // Seed an old done grocery item (>30 days) and run weekly archive cron
+    sheets.data.groceries.push({
+      id: 'old-g',
+      item: 'Old apples',
+      qty: '1kg',
+      priority: 'normal',
+      aisle: 'Produce',
+      store: 'Migros',
+      notes: '',
+      status: 'done',
+      added_by: 'p1',
+      updated_at: '2026-11-01T10:00:00Z',
+    });
+    await worker.scheduled({ cron: '0 2 * * 0' }, env);
+    assert.equal(sheets.data.groceries.some((g) => g.id === 'old-g'), false);
+  });
+});

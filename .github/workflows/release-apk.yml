@@ -1,0 +1,100 @@
+name: Build & Release Android APK
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Semver version without v prefix (e.g. 1.0.0)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release-apk:
+    name: Build Signed APK & Publish Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            VERSION="${{ github.event.inputs.version }}"
+          else
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build_number=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.27.4'
+          channel: 'stable'
+          cache: true
+
+      - name: Ensure Android Gradle wrapper and default icons exist
+        run: |
+          if [ ! -f app/android/gradlew ]; then
+            flutter create --platforms=android --org com.duohub --project-name duo_hub /tmp/flutter_scaffold
+            cp -rn /tmp/flutter_scaffold/android/gradle* app/android/
+            cp -rn /tmp/flutter_scaffold/android/app/src/main/res/mipmap* app/android/app/src/main/res/
+            cp -rn /tmp/flutter_scaffold/android/app/src/main/res/drawable* app/android/app/src/main/res/ || true
+            chmod +x app/android/gradlew
+          fi
+
+      - name: Decode Firebase google-services.json (if configured)
+        if: ${{ secrets.GOOGLE_SERVICES_JSON_B64 != '' }}
+        run: |
+          echo "${{ secrets.GOOGLE_SERVICES_JSON_B64 }}" | base64 --decode > app/android/app/google-services.json
+
+      - name: Decode Android release keystore (if configured)
+        if: ${{ secrets.ANDROID_KEYSTORE_B64 != '' }}
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_B64 }}" | base64 --decode > app/android/app/release.jks
+          cat <<EOF > app/android/key.properties
+          storePassword=${{ secrets.ANDROID_STORE_PASSWORD }}
+          keyPassword=${{ secrets.ANDROID_KEY_PASSWORD }}
+          keyAlias=${{ secrets.ANDROID_KEY_ALIAS }}
+          storeFile=release.jks
+          EOF
+
+      - name: Flutter pub get, analyze & test
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+
+      - name: Build release APK
+        working-directory: app
+        run: |
+          flutter build apk --release \
+            --build-name="${{ steps.ver.outputs.version }}" \
+            --build-number="${{ steps.ver.outputs.build_number }}"
+          cp build/app/outputs/flutter-apk/app-release.apk "duo-hub-v${{ steps.ver.outputs.version }}.apk"
+
+      - name: Publish private GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: Duo Hub ${{ steps.ver.outputs.tag }}
+          files: app/duo-hub-v${{ steps.ver.outputs.version }}.apk
+
+      - name: Bump Config.latest_version in Google Sheet via Worker
+        if: ${{ secrets.WORKER_URL != '' && secrets.ADMIN_TOKEN != '' }}
+        run: |
+          curl --fail -sS -X POST "${{ secrets.WORKER_URL }}/admin/release" \
+            -H "Authorization: Bearer ${{ secrets.ADMIN_TOKEN }}" \
+            -H "Content-Type: application/json" \
+            -d "{\"version\":\"${{ steps.ver.outputs.version }}\"}"

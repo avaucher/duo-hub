@@ -1,0 +1,31 @@
+name = "duo-hub-api"
+main = "src/index.ts"
+compatibility_date = "2025-04-01"
+
+# Create this KV namespace once via:
+#   npx wrangler kv namespace create DUO_HUB_KV
+# Then replace the placeholder id below.
+[[kv_namespaces]]
+binding = "DUO_HUB_KV"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+[vars]
+# Optional: defaults to Zurich timezone for daily task reminders.
+TIMEZONE = "Europe/Zurich"
+# GitHub repository in "owner/repo" format for private APK release downloads.
+GITHUB_REPO = "avaucher/duo-hub"
+
+# Cron Triggers (UTC):
+# - Daily at 06:30 UTC (07:30 CET / 08:30 CEST): refresh FX rates & send daily task reminders
+# - Weekly on Sunday at 02:00 UTC: archive done groceries & tasks older than 30 days
+[triggers]
+crons = ["30 6 * * *", "0 2 * * 0"]
+
+# Secrets to set via `npx wrangler secret put <NAME>`:
+#   SPREADSHEET_ID
+#   GOOGLE_SERVICE_ACCOUNT_JSON
+#   PARTNER_A_TOKEN
+#   PARTNER_B_TOKEN
+#   ADMIN_TOKEN
+#   FCM_PROJECT_ID
+#   GITHUB_TOKEN  (fine-grained read-only Contents PAT for private APK releases)
