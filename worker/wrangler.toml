@@ -7,7 +7,7 @@ compatibility_date = "2025-04-01"
 # Then replace the placeholder id below.
 [[kv_namespaces]]
 binding = "DUO_HUB_KV"
-id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+id = "7e7e93100cdc4aa8b9a615f4635e4fe1"
 
 [vars]
 # Optional: defaults to Zurich timezone for daily task reminders.
@@ -19,7 +19,7 @@ GITHUB_REPO = "avaucher/duo-hub"
 # - Daily at 06:30 UTC (07:30 CET / 08:30 CEST): refresh FX rates & send daily task reminders
 # - Weekly on Sunday at 02:00 UTC: archive done groceries & tasks older than 30 days
 [triggers]
-crons = ["30 6 * * *", "0 2 * * 0"]
+crons = ["30 6 * * *", "0 2 * * SUN"]
 
 # Secrets to set via `npx wrangler secret put <NAME>`:
 #   SPREADSHEET_ID

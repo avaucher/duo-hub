@@ -489,7 +489,7 @@ export function createWorker(deps: WorkerDeps = {}) {
       const push = getPush(env);
       const now = getNow();
 
-      if (controller.cron === '0 2 * * 0') {
+      if (controller.cron === '0 2 * * SUN') {
         // Weekly Sunday archive cleanup (>30 days old done groceries & tasks)
         await sheets.archiveOldDoneItems(30, now);
         return;

@@ -300,7 +300,7 @@ describe('Duo Hub Worker E2E', () => {
       added_by: 'p1',
       updated_at: '2026-11-01T10:00:00Z',
     });
-    await worker.scheduled({ cron: '0 2 * * 0' }, env);
+    await worker.scheduled({ cron: '0 2 * * SUN' }, env);
     assert.equal(sheets.data.groceries.some((g) => g.id === 'old-g'), false);
   });
 });
