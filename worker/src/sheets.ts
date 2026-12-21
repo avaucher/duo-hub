@@ -408,7 +408,7 @@ export class GoogleSheetsRepository implements SheetsRepository {
       });
     } else {
       const range = encodeURIComponent(`${tab}!A:${endCol}`);
-      const url = `${this.baseUrl()}/values/${range}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`;
+      const url = `${this.baseUrl()}/values/${range}:append?valueInputOption=RAW&insertDataOption=OVERWRITE`;
       await this.requestJson(url, {
         method: 'POST',
         body: JSON.stringify({ values: [values] }),
@@ -551,7 +551,7 @@ export class GoogleSheetsRepository implements SheetsRepository {
     if (archiveRows.length > 0) {
       const appendRange = encodeURIComponent(`${TAB_NAMES.archive}!A:E`);
       await this.requestJson(
-        `${this.baseUrl()}/values/${appendRange}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
+        `${this.baseUrl()}/values/${appendRange}:append?valueInputOption=RAW&insertDataOption=OVERWRITE`,
         {
           method: 'POST',
           body: JSON.stringify({ values: archiveRows }),
