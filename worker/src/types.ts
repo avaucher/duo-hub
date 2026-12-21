@@ -114,7 +114,8 @@ export type NotificationRuleId =
   | 'task_assigned'
   | 'task_completed'
   | 'task_due_reminder'
-  | 'note_added';
+  | 'note_added'
+  | 'app_update_available';
 
 export type NotificationPrefs = Record<NotificationRuleId, boolean>;
 

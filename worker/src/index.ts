@@ -158,11 +158,42 @@ export function createWorker(deps: WorkerDeps = {}) {
             return errorResponse('Valid semver version (e.g. "1.2.0") is required.', 400);
           }
           const sheets = getSheets(env);
+          const push = getPush(env);
+          const prevSnapshot = await sheets.readAll();
+          const prevVersion = prevSnapshot.config.latest_version;
+
           await sheets.setConfigValue('latest_version', version);
           if (body.download_url?.trim()) {
             await sheets.setConfigValue('apk_download_url', body.download_url.trim());
           }
-          return jsonResponse({ ok: true, latest_version: version });
+
+          // Notify both partners when a new version is published
+          const versionChange = evaluateVersionGate(prevVersion, version, '');
+          const isRequired = versionChange.status === 'update_required';
+          const title = isRequired
+            ? `Update required: Duo Hub v${version}`
+            : `Duo Hub v${version} is ready`;
+          const notifBody = isRequired
+            ? 'Open Duo Hub to install the required update.'
+            : 'Open Duo Hub and tap Update to install the latest version.';
+
+          const notified: PartnerId[] = [];
+          for (const partner of ['p1', 'p2'] as PartnerId[]) {
+            try {
+              const sent = await dispatchNotification(env.DUO_HUB_KV, push, {
+                to: partner,
+                rule: 'app_update_available',
+                title,
+                body: notifBody,
+                data: { type: 'app_update', version },
+              });
+              if (sent) notified.push(partner);
+            } catch (err) {
+              console.error(`Update notification failed for ${partner}:`, err);
+            }
+          }
+
+          return jsonResponse({ ok: true, latest_version: version, notified });
         }
 
         // All remaining endpoints require Partner A or Partner B token

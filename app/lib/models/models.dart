@@ -713,5 +713,10 @@ class NotificationRuleDescriptor {
       label: 'New shared note',
       description: 'Notify when your partner creates a shared note or list entry.',
     ),
+    NotificationRuleDescriptor(
+      id: 'app_update_available',
+      label: 'App update available',
+      description: 'Notify when a new Duo Hub APK release is ready to install.',
+    ),
   ];
 }

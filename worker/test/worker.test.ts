@@ -231,7 +231,7 @@ describe('Duo Hub Worker E2E', () => {
     assert.equal(pushed.length, 2);
     assert.equal(pushed[1].rule, 'grocery_added_high');
 
-    // CI bumps latest_version to 1.1.0 via /admin/release
+    // CI bumps latest_version to 1.1.0 via /admin/release -> notifies registered phones
     const relResp = await worker.fetch(
       new Request('https://api.example/admin/release', {
         method: 'POST',
@@ -241,6 +241,9 @@ describe('Duo Hub Worker E2E', () => {
       env,
     );
     assert.equal(relResp.status, 200);
+    assert.equal(pushed.length, 3);
+    assert.equal(pushed[2].rule, 'app_update_available');
+    assert.match(pushed[2].title, /Update required: Duo Hub v1\.1\.0/);
 
     // Sync still works for old app 1.0.0, reporting update_required
     const syncResp = await worker.fetch(

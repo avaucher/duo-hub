@@ -75,6 +75,12 @@ export const NOTIFICATION_RULES: NotificationRuleMeta[] = [
     description: 'Notify when your partner creates a shared note or list entry.',
     defaultEnabled: false,
   },
+  {
+    id: 'app_update_available',
+    label: 'App update available',
+    description: 'Notify when a new Duo Hub APK release is ready to install.',
+    defaultEnabled: true,
+  },
 ];
 
 export function defaultNotificationPrefs(): NotificationPrefs {
