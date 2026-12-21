@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../state/app_state.dart';
 import 'expenses_screen.dart';
+import 'groceries_screen.dart';
+import 'tasks_screen.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key, required this.onJumpToTab});
@@ -129,13 +131,16 @@ class HomeScreen extends ConsumerWidget {
             ...dueTasks.take(5).map((t) {
               final overdue = t.isOverdue(todayYmd);
               return Card.outlined(
-                child: CheckboxListTile(
-                  value: t.isDone,
-                  onChanged: (_) => ref.read(duoHubProvider.notifier).toggleTask(t),
+                child: ListTile(
+                  onTap: () => showTaskDetailSheet(context, ref, t),
                   title: Text(t.title),
                   subtitle: Text(
                     '${_assigneeLabel(t.assignee, cfg.partnerAName, cfg.partnerBName)} · ${overdue ? 'Overdue (${t.dueDate})' : 'Due today'}',
                     style: overdue ? TextStyle(color: cs.error, fontWeight: FontWeight.w600) : null,
+                  ),
+                  trailing: Checkbox(
+                    value: t.isDone,
+                    onChanged: (_) => ref.read(duoHubProvider.notifier).toggleTask(t),
                   ),
                 ),
               );
@@ -162,12 +167,15 @@ class HomeScreen extends ConsumerWidget {
           else
             ...urgentGroceries.take(5).map(
               (g) => Card.outlined(
-                child: CheckboxListTile(
-                  value: g.isDone,
-                  onChanged: (_) => ref.read(duoHubProvider.notifier).toggleGrocery(g),
+                child: ListTile(
+                  onTap: () => showGroceryDetailSheet(context, ref, g),
+                  leading: Icon(Icons.priority_high, color: cs.error),
                   title: Text(g.qty.isNotEmpty ? '${g.item} (${g.qty})' : g.item),
                   subtitle: Text('${g.store} · ${g.aisle}'),
-                  secondary: Icon(Icons.priority_high, color: cs.error),
+                  trailing: Checkbox(
+                    value: g.isDone,
+                    onChanged: (_) => ref.read(duoHubProvider.notifier).toggleGrocery(g),
+                  ),
                 ),
               ),
             ),

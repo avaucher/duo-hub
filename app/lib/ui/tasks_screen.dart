@@ -108,9 +108,8 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                           : 'Due ${t.dueDate}';
 
               return Card.outlined(
-                child: CheckboxListTile(
-                  value: false,
-                  onChanged: (_) => ref.read(duoHubProvider.notifier).toggleTask(t),
+                child: ListTile(
+                  onTap: () => showTaskDetailSheet(context, ref, t),
                   title: Row(
                     children: [
                       Expanded(child: Text(t.title)),
@@ -120,12 +119,14 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                   ),
                   subtitle: Text(
                     '$assigneeText · $datePart${t.notes.isNotEmpty ? '\n${t.notes}' : ''}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: overdue ? TextStyle(color: cs.error) : null,
                   ),
                   isThreeLine: t.notes.isNotEmpty,
-                  secondary: IconButton(
-                    icon: const Icon(Icons.edit_outlined, size: 20),
-                    onPressed: () => showTaskEditorSheet(context, ref, existing: t),
+                  trailing: Checkbox(
+                    value: false,
+                    onChanged: (_) => ref.read(duoHubProvider.notifier).toggleTask(t),
                   ),
                 ),
               );
@@ -140,17 +141,16 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
             if (_showDone)
               ...done.map(
                 (t) => Card.outlined(
-                  child: CheckboxListTile(
-                    value: true,
-                    onChanged: (_) => ref.read(duoHubProvider.notifier).toggleTask(t),
+                  child: ListTile(
+                    onTap: () => showTaskDetailSheet(context, ref, t),
                     title: Text(
                       t.title,
                       style: const TextStyle(decoration: TextDecoration.lineThrough),
                     ),
                     subtitle: Text(t.dueDate.isNotEmpty ? 'Due ${t.dueDate}' : 'Done'),
-                    secondary: IconButton(
-                      icon: const Icon(Icons.delete_outline, size: 20),
-                      onPressed: () => ref.read(duoHubProvider.notifier).deleteTask(t.id),
+                    trailing: Checkbox(
+                      value: true,
+                      onChanged: (_) => ref.read(duoHubProvider.notifier).toggleTask(t),
                     ),
                   ),
                 ),
@@ -160,6 +160,147 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
       ),
     );
   }
+}
+
+Future<void> showTaskDetailSheet(
+  BuildContext context,
+  WidgetRef ref,
+  TaskItem t,
+) async {
+  final snap = ref.read(duoHubProvider).snapshot;
+  final cfg = snap?.config ?? AppConfig.defaults;
+  final cs = Theme.of(context).colorScheme;
+  final todayYmd = DateFormat('yyyy-MM-dd').format(DateTime.now());
+  final overdue = t.isOverdue(todayYmd);
+
+  final assigneeText = switch (t.assignee) {
+    'p1' => cfg.partnerAName,
+    'p2' => cfg.partnerBName,
+    'both' => 'Both',
+    _ => 'Either',
+  };
+  final priorityLabel = switch (t.priority) {
+    'high' => 'High priority',
+    'low' => 'Low priority',
+    _ => 'Normal priority',
+  };
+
+  await showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (ctx) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    t.title,
+                    style: Theme.of(ctx)
+                        .textTheme
+                        .titleLarge
+                        ?.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Delete task',
+                  icon: Icon(Icons.delete_outline, color: cs.error),
+                  onPressed: () async {
+                    Navigator.pop(ctx);
+                    await ref.read(duoHubProvider.notifier).deleteTask(t.id);
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                Chip(
+                  avatar: const Icon(Icons.person_outline, size: 16),
+                  label: Text(assigneeText),
+                ),
+                Chip(
+                  avatar: Icon(
+                    Icons.event,
+                    size: 16,
+                    color: overdue ? cs.onErrorContainer : null,
+                  ),
+                  backgroundColor: overdue ? cs.errorContainer : null,
+                  label: Text(
+                    t.dueDate.isEmpty
+                        ? 'No due date'
+                        : overdue
+                            ? 'Overdue (${t.dueDate})'
+                            : 'Due ${t.dueDate}',
+                    style: overdue ? TextStyle(color: cs.onErrorContainer) : null,
+                  ),
+                ),
+                Chip(
+                  avatar: Icon(
+                    Icons.flag_outlined,
+                    size: 16,
+                    color: t.priority == 'high' ? cs.onErrorContainer : null,
+                  ),
+                  backgroundColor: t.priority == 'high' ? cs.errorContainer : null,
+                  label: Text(
+                    priorityLabel,
+                    style: t.priority == 'high' ? TextStyle(color: cs.onErrorContainer) : null,
+                  ),
+                ),
+              ],
+            ),
+            if (t.notes.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              Text(
+                'Notes',
+                style: Theme.of(ctx).textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant),
+              ),
+              const SizedBox(height: 4),
+              SelectableText(t.notes, style: Theme.of(ctx).textTheme.bodyLarge),
+            ],
+            const SizedBox(height: 14),
+            Text(
+              'Created by ${cfg.partnerName(t.createdBy)} · Status: ${t.isDone ? 'Completed' : 'Open'}',
+              style: Theme.of(ctx).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            ),
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () async {
+                      Navigator.pop(ctx);
+                      await ref.read(duoHubProvider.notifier).toggleTask(t);
+                    },
+                    icon: Icon(t.isDone ? Icons.undo : Icons.check),
+                    label: Text(t.isDone ? 'Reopen' : 'Mark Done'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      showTaskEditorSheet(context, ref, existing: t);
+                    },
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('Edit'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 Future<void> showTaskEditorSheet(

@@ -126,9 +126,8 @@ class _GroceriesScreenState extends ConsumerState<GroceriesScreen> {
               ),
               ...entry.value.map(
                 (g) => Card.outlined(
-                  child: CheckboxListTile(
-                    value: g.isDone,
-                    onChanged: (_) => ref.read(duoHubProvider.notifier).toggleGrocery(g),
+                  child: ListTile(
+                    onTap: () => showGroceryDetailSheet(context, ref, g),
                     title: Row(
                       children: [
                         Expanded(
@@ -153,10 +152,12 @@ class _GroceriesScreenState extends ConsumerState<GroceriesScreen> {
                     ),
                     subtitle: Text(
                       g.notes.isNotEmpty ? '${g.store} · ${g.notes}' : g.store,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    secondary: IconButton(
-                      icon: const Icon(Icons.edit_outlined, size: 20),
-                      onPressed: () => showGroceryEditorSheet(context, ref, existing: g),
+                    trailing: Checkbox(
+                      value: g.isDone,
+                      onChanged: (_) => ref.read(duoHubProvider.notifier).toggleGrocery(g),
                     ),
                   ),
                 ),
@@ -172,17 +173,16 @@ class _GroceriesScreenState extends ConsumerState<GroceriesScreen> {
             if (_showDone)
               ...done.map(
                 (g) => Card.outlined(
-                  child: CheckboxListTile(
-                    value: true,
-                    onChanged: (_) => ref.read(duoHubProvider.notifier).toggleGrocery(g),
+                  child: ListTile(
+                    onTap: () => showGroceryDetailSheet(context, ref, g),
                     title: Text(
                       g.item,
                       style: const TextStyle(decoration: TextDecoration.lineThrough),
                     ),
                     subtitle: Text('${g.store} · ${g.aisle}'),
-                    secondary: IconButton(
-                      icon: const Icon(Icons.delete_outline, size: 20),
-                      onPressed: () => ref.read(duoHubProvider.notifier).deleteGrocery(g.id),
+                    trailing: Checkbox(
+                      value: true,
+                      onChanged: (_) => ref.read(duoHubProvider.notifier).toggleGrocery(g),
                     ),
                   ),
                 ),
@@ -198,6 +198,126 @@ class _GroceriesScreenState extends ConsumerState<GroceriesScreen> {
         'normal' => 1,
         _ => 2,
       };
+}
+
+Future<void> showGroceryDetailSheet(
+  BuildContext context,
+  WidgetRef ref,
+  GroceryItem g,
+) async {
+  final snap = ref.read(duoHubProvider).snapshot;
+  final cfg = snap?.config ?? AppConfig.defaults;
+  final cs = Theme.of(context).colorScheme;
+  final priorityLabel = switch (g.priority) {
+    'high' => 'Urgent',
+    'low' => 'Whenever',
+    _ => 'Normal',
+  };
+
+  await showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (ctx) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    g.item,
+                    style: Theme.of(ctx)
+                        .textTheme
+                        .titleLarge
+                        ?.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Delete item',
+                  icon: Icon(Icons.delete_outline, color: cs.error),
+                  onPressed: () async {
+                    Navigator.pop(ctx);
+                    await ref.read(duoHubProvider.notifier).deleteGrocery(g.id);
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                Chip(
+                  avatar: const Icon(Icons.storefront_outlined, size: 16),
+                  label: Text(g.store),
+                ),
+                Chip(
+                  avatar: const Icon(Icons.category_outlined, size: 16),
+                  label: Text(g.aisle),
+                ),
+                Chip(
+                  backgroundColor: g.priority == 'high' ? cs.errorContainer : null,
+                  label: Text(
+                    priorityLabel,
+                    style: g.priority == 'high' ? TextStyle(color: cs.onErrorContainer) : null,
+                  ),
+                ),
+                if (g.qty.isNotEmpty)
+                  Chip(
+                    avatar: const Icon(Icons.numbers, size: 16),
+                    label: Text(g.qty),
+                  ),
+              ],
+            ),
+            if (g.notes.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              Text(
+                'Notes',
+                style: Theme.of(ctx).textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant),
+              ),
+              const SizedBox(height: 4),
+              SelectableText(g.notes, style: Theme.of(ctx).textTheme.bodyLarge),
+            ],
+            const SizedBox(height: 14),
+            Text(
+              'Added by ${cfg.partnerName(g.addedBy)} · Status: ${g.isDone ? 'Checked off' : 'To buy'}',
+              style: Theme.of(ctx).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            ),
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () async {
+                      Navigator.pop(ctx);
+                      await ref.read(duoHubProvider.notifier).toggleGrocery(g);
+                    },
+                    icon: Icon(g.isDone ? Icons.undo : Icons.check),
+                    label: Text(g.isDone ? 'Mark To Buy' : 'Mark Done'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      showGroceryEditorSheet(context, ref, existing: g);
+                    },
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('Edit'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 Future<void> showGroceryEditorSheet(
