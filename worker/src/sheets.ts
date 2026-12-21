@@ -64,6 +64,27 @@ function asString(v: unknown, fallback = ''): string {
   return String(v).trim();
 }
 
+/**
+ * Converts either an ISO YYYY-MM-DD string or a Google Sheets date serial number
+ * (days since 1899-12-30, e.g. 46377 -> "2026-12-21") into YYYY-MM-DD.
+ */
+export function asDateString(v: unknown): string {
+  if (v === undefined || v === null || v === '') return '';
+  if (typeof v === 'number' && Number.isFinite(v) && v >= 1 && v <= 200000) {
+    const ms = Date.UTC(1899, 11, 30) + Math.round(v) * 86_400_000;
+    return new Date(ms).toISOString().slice(0, 10);
+  }
+  const s = String(v).trim();
+  if (/^\d{4,6}(\.\d+)?$/.test(s)) {
+    const serial = Number(s);
+    if (serial >= 1 && serial <= 200000) {
+      const ms = Date.UTC(1899, 11, 30) + Math.round(serial) * 86_400_000;
+      return new Date(ms).toISOString().slice(0, 10);
+    }
+  }
+  return s;
+}
+
 function asNumber(v: unknown, fallback = 0): number {
   if (typeof v === 'number' && Number.isFinite(v)) return v;
   const n = Number(String(v ?? '').replace(',', '.').trim());
@@ -140,7 +161,7 @@ export function rowToExpense(row: unknown[]): Expense | null {
   if (!id) return null;
   return {
     id,
-    date: asString(row[1]),
+    date: asDateString(row[1]),
     title: asString(row[2]),
     orig_amount: asNumber(row[3]),
     orig_currency: asString(row[4], 'CHF').toUpperCase(),
@@ -214,7 +235,7 @@ export function rowToTask(row: unknown[]): TaskItem | null {
     id,
     title: asString(row[1]),
     assignee: asAssignee(row[2]),
-    due_date: asString(row[3]),
+    due_date: asDateString(row[3]),
     priority: asPriority(row[4]),
     status: asStatus(row[5]),
     notes: asString(row[6]),
@@ -380,14 +401,14 @@ export class GoogleSheetsRepository implements SheetsRepository {
     const existingRow = await this.findRowNumberByKey(tab, id);
     if (existingRow !== null) {
       const range = encodeURIComponent(`${tab}!A${existingRow}:${endCol}${existingRow}`);
-      const url = `${this.baseUrl()}/values/${range}?valueInputOption=USER_ENTERED`;
+      const url = `${this.baseUrl()}/values/${range}?valueInputOption=RAW`;
       await this.requestJson(url, {
         method: 'PUT',
         body: JSON.stringify({ values: [values] }),
       });
     } else {
       const range = encodeURIComponent(`${tab}!A:${endCol}`);
-      const url = `${this.baseUrl()}/values/${range}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`;
+      const url = `${this.baseUrl()}/values/${range}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`;
       await this.requestJson(url, {
         method: 'POST',
         body: JSON.stringify({ values: [values] }),

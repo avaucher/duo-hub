@@ -192,7 +192,7 @@ export class FcmHttpV1Transport implements PushTransport {
 
     if (!resp.ok) {
       const errText = await resp.text();
-      console.error(`FCM push failed (${resp.status}): ${errText}`);
+      throw new Error(`FCM push failed (${resp.status}): ${errText}`);
     }
   }
 }

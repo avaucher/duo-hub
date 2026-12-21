@@ -7,6 +7,7 @@ import {
   evaluateVersionGate,
   parseSemver,
 } from '../src/domain.ts';
+import { asDateString } from '../src/sheets.ts';
 
 describe('parseSemver & evaluateVersionGate', () => {
   it('parses standard semver strings with optional v prefix and build metadata', () => {
@@ -126,5 +127,14 @@ describe('computeExpenseSplit & calculateBalance', () => {
     const afterSettle = calculateBalance([e1, e2, settlement]);
     assert.equal(afterSettle.net_p1_chf, 0);
     assert.equal(afterSettle.total_spent_chf, 114);
+  });
+});
+
+describe('asDateString', () => {
+  it('converts Google Sheets date serial numbers and preserves ISO strings', () => {
+    assert.equal(asDateString(46377), '2026-12-21');
+    assert.equal(asDateString('46377'), '2026-12-21');
+    assert.equal(asDateString('2026-12-21'), '2026-12-21');
+    assert.equal(asDateString(''), '');
   });
 });

@@ -235,6 +235,21 @@ export function createWorker(deps: WorkerDeps = {}) {
           return jsonResponse({ prefs, rules: NOTIFICATION_RULES });
         }
 
+        if (request.method === 'POST' && path === '/api/notifications/test') {
+          const token = await env.DUO_HUB_KV.get(`fcm_token_${me}`);
+          if (!token) {
+            return errorResponse(`No FCM device token registered for ${me}.`, 404);
+          }
+          await push.send(token, {
+            to: me,
+            rule: 'task_assigned',
+            title: 'Duo Hub test notification',
+            body: 'Push notifications are working!',
+            data: { tab: 'tasks' },
+          });
+          return jsonResponse({ ok: true, sent_to: me });
+        }
+
         // Read Sheet snapshot once for version-gate check & notifications on write routes
         const snapshotData = await sheets.readAll();
         const blocked = await enforceWriteVersionGate(request, snapshotData.config);
@@ -351,9 +366,12 @@ export function createWorker(deps: WorkerDeps = {}) {
             updated_at: nowIso,
           };
 
+          const wasReassigned =
+            existing !== undefined && existing.assignee !== task.assignee;
+
           await sheets.upsertTask(task);
 
-          if (isNew || wasJustCompleted) {
+          if (isNew || wasJustCompleted || wasReassigned) {
             const msg = buildTaskNotification(me, task, snapshotData.config, wasJustCompleted);
             if (msg) {
               await notifySafely(env, dispatchNotification(env.DUO_HUB_KV, push, msg), ctx);

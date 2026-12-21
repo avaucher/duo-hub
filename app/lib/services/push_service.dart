@@ -55,6 +55,12 @@ class PushService {
   static Future<void> syncDeviceToken(DuoHubApiClient api) async {
     if (!_firebaseReady) return;
     try {
+      // Request Android 13+ POST_NOTIFICATIONS permission once Activity is active.
+      final androidPlugin = _local
+          .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      await androidPlugin?.requestNotificationsPermission();
+      await FirebaseMessaging.instance.requestPermission();
+
       final token = await FirebaseMessaging.instance.getToken();
       if (token != null && token.isNotEmpty) {
         await api.registerFcmToken(token);
