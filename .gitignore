@@ -1,4 +1,5 @@
 # Secrets & local credentials
+.secrets/
 *.json.secret
 service-account*.json
 .dev.vars

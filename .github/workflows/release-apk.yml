@@ -54,20 +54,33 @@ jobs:
           fi
 
       - name: Decode Firebase google-services.json (if configured)
-        if: ${{ secrets.GOOGLE_SERVICES_JSON_B64 != '' }}
+        env:
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
         run: |
-          echo "${{ secrets.GOOGLE_SERVICES_JSON_B64 }}" | base64 --decode > app/android/app/google-services.json
+          if [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then
+            echo "$GOOGLE_SERVICES_JSON_B64" | base64 --decode > app/android/app/google-services.json
+          else
+            echo "Skipping google-services.json (GOOGLE_SERVICES_JSON_B64 not set)."
+          fi
 
       - name: Decode Android release keystore (if configured)
-        if: ${{ secrets.ANDROID_KEYSTORE_B64 != '' }}
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
-          echo "${{ secrets.ANDROID_KEYSTORE_B64 }}" | base64 --decode > app/android/app/release.jks
-          cat <<EOF > app/android/key.properties
-          storePassword=${{ secrets.ANDROID_STORE_PASSWORD }}
-          keyPassword=${{ secrets.ANDROID_KEY_PASSWORD }}
-          keyAlias=${{ secrets.ANDROID_KEY_ALIAS }}
+          if [ -n "$ANDROID_KEYSTORE_B64" ]; then
+            echo "$ANDROID_KEYSTORE_B64" | base64 --decode > app/android/app/release.jks
+            cat <<EOF > app/android/key.properties
+          storePassword=${ANDROID_STORE_PASSWORD}
+          keyPassword=${ANDROID_KEY_PASSWORD}
+          keyAlias=${ANDROID_KEY_ALIAS}
           storeFile=release.jks
           EOF
+          else
+            echo "Skipping release keystore (ANDROID_KEYSTORE_B64 not set); using debug signing."
+          fi
 
       - name: Flutter pub get, analyze & test
         working-directory: app
@@ -92,9 +105,15 @@ jobs:
           files: app/duo-hub-v${{ steps.ver.outputs.version }}.apk
 
       - name: Bump Config.latest_version in Google Sheet via Worker
-        if: ${{ secrets.WORKER_URL != '' && secrets.ADMIN_TOKEN != '' }}
+        env:
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
         run: |
-          curl --fail -sS -X POST "${{ secrets.WORKER_URL }}/admin/release" \
-            -H "Authorization: Bearer ${{ secrets.ADMIN_TOKEN }}" \
-            -H "Content-Type: application/json" \
-            -d "{\"version\":\"${{ steps.ver.outputs.version }}\"}"
+          if [ -n "$WORKER_URL" ] && [ -n "$ADMIN_TOKEN" ]; then
+            curl --fail -sS -X POST "${WORKER_URL}/admin/release" \
+              -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+              -H "Content-Type: application/json" \
+              -d "{\"version\":\"${{ steps.ver.outputs.version }}\"}"
+          else
+            echo "Skipping Worker release hook (WORKER_URL or ADMIN_TOKEN not set)."
+          fi
