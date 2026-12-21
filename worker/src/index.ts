@@ -84,13 +84,14 @@ function resolveDownloadUrl(config: AppConfig, request: Request): string {
 }
 
 export function createWorker(deps: WorkerDeps = {}) {
+  const defaultFetch: typeof fetch = (input, init) => globalThis.fetch(input, init);
+  const fetchImpl = deps.fetchImpl ?? defaultFetch;
   const getSheets = (env: Env) =>
-    deps.createSheets ? deps.createSheets(env) : new GoogleSheetsRepository(env, deps.fetchImpl);
+    deps.createSheets ? deps.createSheets(env) : new GoogleSheetsRepository(env, fetchImpl);
   const getPush = (env: Env) =>
     deps.createPushTransport
       ? deps.createPushTransport(env)
-      : new FcmHttpV1Transport(env, deps.fetchImpl);
-  const fetchImpl = deps.fetchImpl ?? fetch;
+      : new FcmHttpV1Transport(env, fetchImpl);
   const getNow = deps.now ?? (() => new Date());
 
   async function enforceWriteVersionGate(

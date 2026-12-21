@@ -18,7 +18,7 @@ interface GitHubRelease {
  */
 export async function handleApkDownload(
   env: Pick<Env, 'GITHUB_REPO' | 'GITHUB_TOKEN'>,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: typeof fetch = (input, init) => globalThis.fetch(input, init),
 ): Promise<Response> {
   if (!env.GITHUB_REPO || !env.GITHUB_TOKEN) {
     return new Response(

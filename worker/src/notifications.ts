@@ -147,7 +147,7 @@ export class FcmHttpV1Transport implements PushTransport {
 
   constructor(
     env: Pick<Env, 'FCM_PROJECT_ID' | 'GOOGLE_SERVICE_ACCOUNT_JSON'>,
-    fetchImpl: typeof fetch = fetch,
+    fetchImpl: typeof fetch = (input, init) => globalThis.fetch(input, init),
   ) {
     this.env = env;
     this.fetchImpl = fetchImpl;
@@ -162,7 +162,8 @@ export class FcmHttpV1Transport implements PushTransport {
     );
 
     const url = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(this.env.FCM_PROJECT_ID)}/messages:send`;
-    const resp = await this.fetchImpl(url, {
+    const doFetch = this.fetchImpl;
+    const resp = await doFetch(url, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${accessToken}`,

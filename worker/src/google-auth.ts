@@ -80,7 +80,7 @@ export async function signServiceAccountJwt(
 export async function getGoogleAccessToken(
   serviceAccountJson: string,
   scopes: string[],
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: typeof fetch = (input, init) => globalThis.fetch(input, init),
 ): Promise<string> {
   const creds = parseServiceAccount(serviceAccountJson);
   const cacheKey = `${creds.client_email}:${scopes.slice().sort().join(',')}`;

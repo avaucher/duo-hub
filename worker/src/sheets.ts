@@ -297,7 +297,10 @@ export class GoogleSheetsRepository implements SheetsRepository {
   private readonly serviceAccountJson: string;
   private readonly fetchImpl: typeof fetch;
 
-  constructor(env: Pick<Env, 'SPREADSHEET_ID' | 'GOOGLE_SERVICE_ACCOUNT_JSON'>, fetchImpl: typeof fetch = fetch) {
+  constructor(
+    env: Pick<Env, 'SPREADSHEET_ID' | 'GOOGLE_SERVICE_ACCOUNT_JSON'>,
+    fetchImpl: typeof fetch = (input, init) => globalThis.fetch(input, init),
+  ) {
     this.spreadsheetId = env.SPREADSHEET_ID;
     this.serviceAccountJson = env.GOOGLE_SERVICE_ACCOUNT_JSON;
     this.fetchImpl = fetchImpl;
@@ -321,7 +324,8 @@ export class GoogleSheetsRepository implements SheetsRepository {
 
   private async requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     const headers = await this.authHeaders();
-    const resp = await this.fetchImpl(url, {
+    const doFetch = this.fetchImpl;
+    const resp = await doFetch(url, {
       ...init,
       headers: { ...headers, ...(init?.headers ?? {}) },
     });

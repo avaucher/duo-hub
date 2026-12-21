@@ -32,7 +32,7 @@ interface CachedFxPayload {
  */
 export async function refreshFxRatesToChf(
   kv: KVStore,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: typeof fetch = (input, init) => globalThis.fetch(input, init),
 ): Promise<Record<string, number>> {
   const resp = await fetchImpl('https://api.frankfurter.app/latest?from=CHF');
   if (!resp.ok) {
@@ -58,7 +58,7 @@ export async function refreshFxRatesToChf(
 
 export async function getFxRatesToChf(
   kv: KVStore,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: typeof fetch = (input, init) => globalThis.fetch(input, init),
 ): Promise<Record<string, number>> {
   const cachedRaw = await kv.get(FX_CACHE_KEY);
   if (cachedRaw) {
@@ -84,7 +84,7 @@ export async function resolveFxRateToChf(
   manualRate: number | undefined,
   kv: KVStore,
   homeCurrency = 'CHF',
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: typeof fetch = (input, init) => globalThis.fetch(input, init),
 ): Promise<number> {
   const code = currency.toUpperCase().trim();
   if (code === homeCurrency.toUpperCase()) return 1;
