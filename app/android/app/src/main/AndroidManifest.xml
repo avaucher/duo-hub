@@ -31,17 +31,6 @@
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="duo_hub_default" />
 
-        <!-- FileProvider for 1-tap self-downloaded APK installation -->
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.fileProvider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths" />
-        </provider>
-
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />

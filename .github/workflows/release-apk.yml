@@ -47,9 +47,12 @@ jobs:
         run: |
           if [ ! -f app/android/gradlew ]; then
             flutter create --platforms=android --org com.duohub --project-name duo_hub /tmp/flutter_scaffold
-            cp -rn /tmp/flutter_scaffold/android/gradle* app/android/
-            cp -rn /tmp/flutter_scaffold/android/app/src/main/res/mipmap* app/android/app/src/main/res/
-            cp -rn /tmp/flutter_scaffold/android/app/src/main/res/drawable* app/android/app/src/main/res/ || true
+            mkdir -p app/android/gradle/wrapper app/android/app/src/main/res
+            cp /tmp/flutter_scaffold/android/gradlew app/android/gradlew
+            cp /tmp/flutter_scaffold/android/gradlew.bat app/android/gradlew.bat
+            cp /tmp/flutter_scaffold/android/gradle/wrapper/gradle-wrapper.jar app/android/gradle/wrapper/gradle-wrapper.jar
+            cp -r /tmp/flutter_scaffold/android/app/src/main/res/mipmap* app/android/app/src/main/res/
+            cp -r /tmp/flutter_scaffold/android/app/src/main/res/drawable* app/android/app/src/main/res/ || true
             chmod +x app/android/gradlew
           fi
 
