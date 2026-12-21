@@ -92,19 +92,24 @@ class HomeScreen extends ConsumerWidget {
                         ),
                   ),
                   const SizedBox(height: 12),
-                  Row(
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
                       FilledButton.tonal(
                         onPressed: () => onJumpToTab(1),
                         child: const Text('Expenses'),
                       ),
-                      if (absAmt >= 0.01) ...[
-                        const SizedBox(width: 8),
+                      FilledButton.tonalIcon(
+                        onPressed: () => showTransferSheet(context, ref),
+                        icon: const Icon(Icons.swap_horiz, size: 18),
+                        label: const Text('Give / Transfer'),
+                      ),
+                      if (absAmt >= 0.01)
                         FilledButton(
                           onPressed: () => showSettleUpDialog(context, ref),
                           child: const Text('Settle Up'),
                         ),
-                      ],
                     ],
                   ),
                 ],

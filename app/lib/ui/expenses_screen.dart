@@ -36,35 +36,42 @@ class ExpensesScreen extends ConsumerWidget {
             color: cs.secondaryContainer,
             child: Padding(
               padding: const EdgeInsets.all(16),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          summaryText,
-                          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
-                                color: cs.onSecondaryContainer,
-                              ),
+                  Text(
+                    summaryText,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: cs.onSecondaryContainer,
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Total spent: ${cfg.homeCurrency} ${bal.totalSpentChf.toStringAsFixed(2)}',
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
-                              ?.copyWith(color: cs.onSecondaryContainer),
-                        ),
-                      ],
-                    ),
                   ),
-                  if (absNet >= 0.01)
-                    FilledButton(
-                      onPressed: () => showSettleUpDialog(context, ref),
-                      child: const Text('Settle Up'),
-                    ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Total spent: ${cfg.homeCurrency} ${bal.totalSpentChf.toStringAsFixed(2)}',
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodySmall
+                        ?.copyWith(color: cs.onSecondaryContainer),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.tonalIcon(
+                        onPressed: () => showTransferSheet(context, ref),
+                        icon: const Icon(Icons.swap_horiz, size: 18),
+                        label: const Text('Give / Transfer'),
+                      ),
+                      if (absNet >= 0.01)
+                        FilledButton.icon(
+                          onPressed: () => showSettleUpDialog(context, ref),
+                          icon: const Icon(Icons.handshake_outlined, size: 18),
+                          label: const Text('Settle Up'),
+                        ),
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -124,56 +131,233 @@ Future<void> showSettleUpDialog(BuildContext context, WidgetRef ref) async {
   final snap = ref.read(duoHubProvider).snapshot;
   if (snap == null) return;
   final net = snap.balance.netP1Chf;
-  if (net.abs() < 0.01) return;
-
-  // If net > 0, p2 owes p1 -> p2 pays p1. If net < 0, p1 owes p2 -> p1 pays p2.
+  if (net.abs() < 0.01) {
+    await showTransferSheet(context, ref);
+    return;
+  }
+  // If net > 0, p2 owes p1 -> p2 gives to p1. If net < 0, p1 owes p2 -> p1 gives to p2.
   final debtor = net > 0 ? 'p2' : 'p1';
-  final creditor = net > 0 ? 'p1' : 'p2';
-  final debtorName = snap.config.partnerName(debtor);
-  final creditorName = snap.config.partnerName(creditor);
-  final amountCtrl = TextEditingController(text: net.abs().toStringAsFixed(2));
+  await showTransferSheet(
+    context,
+    ref,
+    initialSender: debtor,
+    initialAmount: net.abs(),
+    isSettleUp: true,
+  );
+}
 
-  final confirmed = await showDialog<bool>(
+/// Intuitive shortcut to record "I gave you X" or "Settle Up" in any currency
+/// and either direction without inflating Total Shared Spend.
+Future<void> showTransferSheet(
+  BuildContext context,
+  WidgetRef ref, {
+  String? initialSender,
+  double? initialAmount,
+  bool isSettleUp = false,
+}) async {
+  final snap = ref.read(duoHubProvider).snapshot;
+  if (snap == null) return;
+  final cfg = snap.config;
+
+  var sender = initialSender ?? snap.me;
+  var currency = cfg.homeCurrency;
+  var date = DateFormat('yyyy-MM-dd').format(DateTime.now());
+  final amountCtrl = TextEditingController(
+    text: initialAmount != null ? initialAmount.toStringAsFixed(2) : '',
+  );
+  final fxCtrl = TextEditingController();
+  final noteCtrl = TextEditingController();
+
+  final currencies = <String>{
+    cfg.homeCurrency,
+    'EUR',
+    'USD',
+    'GBP',
+    'JPY',
+    ...snap.fxRates.keys,
+  }.toList()
+    ..sort();
+
+  await showModalBottomSheet<void>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('Settle Up'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('$debtorName pays $creditorName:'),
-          const SizedBox(height: 12),
-          TextField(
-            controller: amountCtrl,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(
-              labelText: 'Amount (${snap.config.homeCurrency})',
-              border: const OutlineInputBorder(),
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setModalState) {
+        final receiver = sender == 'p1' ? 'p2' : 'p1';
+        final senderName = cfg.partnerName(sender);
+        final receiverName = cfg.partnerName(receiver);
+        final origAmt = double.tryParse(amountCtrl.text.replaceAll(',', '.')) ?? 0;
+        final rate = currency == cfg.homeCurrency
+            ? 1.0
+            : (double.tryParse(fxCtrl.text.replaceAll(',', '.')) ??
+                snap.fxRates[currency] ??
+                1.0);
+        final previewChf = origAmt * rate;
+
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            0,
+            20,
+            MediaQuery.of(ctx).viewInsets.bottom + 20,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  isSettleUp ? 'Settle Up' : 'Give / Transfer Money',
+                  style: Theme.of(ctx).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Adjusts your balance directly in any currency without counting toward shared spending.',
+                  style: Theme.of(ctx)
+                      .textTheme
+                      .bodySmall
+                      ?.copyWith(color: Theme.of(ctx).colorScheme.onSurfaceVariant),
+                ),
+                const SizedBox(height: 14),
+                SegmentedButton<String>(
+                  segments: [
+                    ButtonSegment(
+                      value: 'p1',
+                      label: Text('${cfg.partnerAName} → ${cfg.partnerBName}'),
+                    ),
+                    ButtonSegment(
+                      value: 'p2',
+                      label: Text('${cfg.partnerBName} → ${cfg.partnerAName}'),
+                    ),
+                  ],
+                  selected: {sender},
+                  onSelectionChanged: (s) => setModalState(() => sender = s.first),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: TextField(
+                        controller: amountCtrl,
+                        autofocus: initialAmount == null,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: const InputDecoration(
+                          labelText: 'Amount',
+                          border: OutlineInputBorder(),
+                        ),
+                        onChanged: (_) => setModalState(() {}),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        value: currencies.contains(currency) ? currency : cfg.homeCurrency,
+                        decoration: const InputDecoration(
+                          labelText: 'Currency',
+                          border: OutlineInputBorder(),
+                        ),
+                        items: currencies
+                            .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                            .toList(),
+                        onChanged: (v) => setModalState(() {
+                          currency = v ?? cfg.homeCurrency;
+                          fxCtrl.text = currency == cfg.homeCurrency
+                              ? ''
+                              : (snap.fxRates[currency]?.toStringAsFixed(4) ?? '');
+                        }),
+                      ),
+                    ),
+                  ],
+                ),
+                if (currency != cfg.homeCurrency) ...[
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: fxCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: InputDecoration(
+                            labelText: '1 $currency = ? ${cfg.homeCurrency}',
+                            border: const OutlineInputBorder(),
+                          ),
+                          onChanged: (_) => setModalState(() {}),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        '≈ ${cfg.homeCurrency} ${previewChf.toStringAsFixed(2)}',
+                        style: Theme.of(ctx).textTheme.titleSmall,
+                      ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: noteCtrl,
+                        textCapitalization: TextCapitalization.sentences,
+                        decoration: const InputDecoration(
+                          labelText: 'Note (optional)',
+                          hintText: 'e.g. TWINT, Cash, Euros for trip',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final picked = await showDatePicker(
+                          context: ctx,
+                          initialDate: DateTime.tryParse(date) ?? DateTime.now(),
+                          firstDate: DateTime(2020),
+                          lastDate: DateTime(2035),
+                        );
+                        if (picked != null) {
+                          setModalState(() => date = DateFormat('yyyy-MM-dd').format(picked));
+                        }
+                      },
+                      icon: const Icon(Icons.calendar_today, size: 16),
+                      label: Text(date),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: () async {
+                    final amt = double.tryParse(amountCtrl.text.replaceAll(',', '.'));
+                    if (amt == null || amt <= 0) return;
+                    final manualFx = currency == cfg.homeCurrency
+                        ? null
+                        : double.tryParse(fxCtrl.text.replaceAll(',', '.'));
+                    final label = isSettleUp ? 'Settlement' : 'Transfer';
+                    Navigator.pop(ctx);
+                    await ref.read(duoHubProvider.notifier).saveExpense(
+                          date: date,
+                          title: '$label: $senderName → $receiverName',
+                          origAmount: amt,
+                          origCurrency: currency,
+                          manualFxRate: manualFx,
+                          paidBy: sender,
+                          splitType: 'settlement',
+                          category: 'Settlement',
+                          notes: noteCtrl.text.trim(),
+                        );
+                  },
+                  icon: const Icon(Icons.check),
+                  label: Text('Record $senderName → $receiverName'),
+                ),
+              ],
             ),
           ),
-        ],
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Record Settlement')),
-      ],
+        );
+      },
     ),
   );
-
-  if (confirmed == true) {
-    final amt = double.tryParse(amountCtrl.text.replaceAll(',', '.'));
-    if (amt != null && amt > 0) {
-      await ref.read(duoHubProvider.notifier).saveExpense(
-            date: DateFormat('yyyy-MM-dd').format(DateTime.now()),
-            title: 'Settlement: $debtorName → $creditorName',
-            origAmount: amt,
-            origCurrency: snap.config.homeCurrency,
-            paidBy: debtor,
-            splitType: 'settlement',
-            category: 'Settlement',
-          );
-    }
-  }
 }
 
 Future<void> showExpenseEditorSheet(

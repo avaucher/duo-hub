@@ -2,11 +2,18 @@
 
 A private two-person Android daily-use app (**Flutter**, Material 3 dynamic colors, CHF) backed by a single private **Google Sheet ("Trix")**, powered by a free **Cloudflare Worker** + **Firebase Cloud Messaging (FCM)** + **GitHub Actions** 1-tap APK releases.
 
-## Live Google Sheet
-- **Spreadsheet:** [Duo Hub (Google Sheets)](https://docs.google.com/spreadsheets/d/1tzBEfHInttYHJGurKRXMUxpXibcUIR7BLO9osiUwSRs/edit)
-- **Spreadsheet ID:** `1tzBEfHInttYHJGurKRXMUxpXibcUIR7BLO9osiUwSRs`
-- Tabs already created: `Summary`, `Expenses`, `Groceries`, `Tasks`, `Notes`, `Config`, `Archive`.
-  - Tip: Open the `Config` tab and update `partner_a_name` / `partner_b_name` to your real names!
+## Live Deployment
+- **Google Sheet ("Trix"):** [Duo Hub (Google Sheets)](https://docs.google.com/spreadsheets/d/1tzBEfHInttYHJGurKRXMUxpXibcUIR7BLO9osiUwSRs/edit) (`1tzBEfHInttYHJGurKRXMUxpXibcUIR7BLO9osiUwSRs`)
+- **Cloudflare Worker API:** `https://duo-hub-api.duo-hub-worker.workers.dev`
+- **Private GitHub Repo:** `git@github.com:avaucher/duo-hub.git`
+- **Local Secrets Backup (gitignored in `.secrets/`):** Keep `duo-hub-release.jks` (Android signing key) and `tokens.json` (personal pairing tokens, admin token, keystore password) backed up in a password manager.
+
+## How Sync, Notifications & Archiving Work
+- **Direct Sheet edits:** The app pulls fresh data from Google Sheets whenever it opens/resumes, on pull-to-refresh/Sync, and after every write. If adding a brand-new row manually in Sheets, put any unique non-empty value in column A (`id`).
+- **Notifications (event-driven, no Sheet polling):** Instant FCM push notifications fire when a partner logs/updates items via the app or when GitHub Actions publishes a new APK release (`POST /admin/release`). Daily task due-date reminders + FX rate refresh run via Cloudflare Cron at `06:30 UTC` (`07:30 CET` / `08:30 CEST`).
+- **Archiving:** A weekly Sunday cron (`02:00 UTC`) moves `done` **Groceries** and **Tasks** older than 30 days into the `Archive` tab. **`Expenses` and `Notes` are never auto-archived**, so the running CHF balance and full history stay intact.
+- **GitHub PAT (`GITHUB_TOKEN` Worker secret):** Read-only fine-grained PAT on `avaucher/duo-hub` used by the Worker to stream private release APKs for 1-tap phone updates. Rotate anytime via `cd worker && npx wrangler secret put GITHUB_TOKEN`.
+- **Shipping updates:** Bump `version:` in `app/pubspec.yaml`, commit, then `git tag vX.Y.Z && git push origin main vX.Y.Z`. Patch bumps show a banner; minor/major bumps require updating. Deploy Worker changes via `cd worker && npm run deploy`.
 
 ---
 

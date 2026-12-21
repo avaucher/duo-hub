@@ -68,6 +68,14 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
                   },
                 ),
                 ListTile(
+                  leading: const Icon(Icons.swap_horiz),
+                  title: const Text('Give / Transfer Money'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    showTransferSheet(context, ref);
+                  },
+                ),
+                ListTile(
                   leading: const Icon(Icons.shopping_cart_outlined),
                   title: const Text('Add Grocery Item'),
                   onTap: () {
