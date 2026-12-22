@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
+import 'history_section.dart';
 
 class ExpensesScreen extends ConsumerWidget {
   const ExpensesScreen({super.key});
@@ -117,7 +118,7 @@ class ExpensesScreen extends ConsumerWidget {
                         Text(foreignNote.trim(), style: Theme.of(context).textTheme.labelSmall),
                     ],
                   ),
-                  onTap: () => showExpenseEditorSheet(context, ref, existing: e),
+                  onTap: () => showExpenseDetailSheet(context, ref, e),
                 ),
               );
             }),
@@ -125,6 +126,165 @@ class ExpensesScreen extends ConsumerWidget {
       ),
     );
   }
+}
+
+Future<void> showExpenseDetailSheet(
+  BuildContext context,
+  WidgetRef ref,
+  Expense expense,
+) async {
+  await showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (ctx) => Consumer(
+      builder: (ctx, sheetRef, _) {
+        final snap = sheetRef.watch(duoHubProvider).snapshot;
+        final cfg = snap?.config ?? AppConfig.defaults;
+        final cs = Theme.of(ctx).colorScheme;
+        final matches = snap?.expenses.where((x) => x.id == expense.id);
+        final current = (matches != null && matches.isNotEmpty) ? matches.first : expense;
+        final isSettlement = current.splitType == 'settlement';
+        final payerName = cfg.partnerName(current.paidBy);
+        final hasForeign = current.origCurrency != cfg.homeCurrency;
+
+        return SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              0,
+              20,
+              MediaQuery.of(ctx).viewInsets.bottom + 20,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          current.title,
+                          style: Theme.of(ctx)
+                              .textTheme
+                              .titleLarge
+                              ?.copyWith(fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Delete expense',
+                        icon: Icon(Icons.delete_outline, color: cs.error),
+                        onPressed: () async {
+                          Navigator.pop(ctx);
+                          await sheetRef
+                              .read(duoHubProvider.notifier)
+                              .deleteExpense(current.id);
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '${cfg.homeCurrency} ${current.amountChf.toStringAsFixed(2)}',
+                    style: Theme.of(ctx).textTheme.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: cs.primary,
+                        ),
+                  ),
+                  if (hasForeign)
+                    Text(
+                      '${current.origCurrency} ${current.origAmount.toStringAsFixed(2)} @ ${current.fxRate.toStringAsFixed(4)}',
+                      style: Theme.of(ctx)
+                          .textTheme
+                          .bodySmall
+                          ?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      Chip(
+                        avatar: const Icon(Icons.calendar_today, size: 16),
+                        label: Text(current.date),
+                      ),
+                      Chip(
+                        avatar: const Icon(Icons.person_outline, size: 16),
+                        label: Text('Paid by $payerName'),
+                      ),
+                      Chip(
+                        avatar: Icon(
+                          isSettlement
+                              ? Icons.handshake_outlined
+                              : Icons.call_split_outlined,
+                          size: 16,
+                        ),
+                        label: Text(current.splitType),
+                      ),
+                      Chip(
+                        avatar: const Icon(Icons.label_outline, size: 16),
+                        label: Text(current.category),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Card.outlined(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${cfg.partnerAName}: ${cfg.homeCurrency} ${current.p1ShareChf.toStringAsFixed(2)}',
+                              style: Theme.of(ctx).textTheme.bodyMedium,
+                            ),
+                          ),
+                          Expanded(
+                            child: Text(
+                              '${cfg.partnerBName}: ${cfg.homeCurrency} ${current.p2ShareChf.toStringAsFixed(2)}',
+                              textAlign: TextAlign.end,
+                              style: Theme.of(ctx).textTheme.bodyMedium,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (current.notes.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      'Notes',
+                      style: Theme.of(ctx)
+                          .textTheme
+                          .labelMedium
+                          ?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                    const SizedBox(height: 4),
+                    SelectableText(current.notes, style: Theme.of(ctx).textTheme.bodyLarge),
+                  ],
+                  const SizedBox(height: 14),
+                  FilledButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      showExpenseEditorSheet(context, ref, existing: current);
+                    },
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('Edit Expense'),
+                  ),
+                  HistorySection(
+                    entityType: 'expense',
+                    entityId: current.id,
+                    fallbackCreatedAt: current.createdAt,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    ),
+  );
 }
 
 Future<void> showSettleUpDialog(BuildContext context, WidgetRef ref) async {

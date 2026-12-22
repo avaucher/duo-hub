@@ -74,4 +74,23 @@ void main() {
       expect(after.totalSpentChf, 100.0);
     });
   });
+
+  group('HistoryEntry', () {
+    test('round-trips history entry JSON cleanly', () {
+      const entry = HistoryEntry(
+        id: 'h1',
+        entityType: 'task',
+        entityId: 't1',
+        action: 'comment',
+        actor: 'p1',
+        message: 'Done and verified!',
+        createdAt: '2026-12-22T21:15:00Z',
+      );
+      final parsed = HistoryEntry.fromJson(entry.toJson());
+      expect(parsed.id, 'h1');
+      expect(parsed.entityType, 'task');
+      expect(parsed.action, 'comment');
+      expect(parsed.message, 'Done and verified!');
+    });
+  });
 }

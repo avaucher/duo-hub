@@ -444,6 +444,46 @@ class NoteItem {
       };
 }
 
+class HistoryEntry {
+  const HistoryEntry({
+    required this.id,
+    required this.entityType,
+    required this.entityId,
+    required this.action,
+    required this.actor,
+    required this.message,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String entityType; // 'expense' | 'task'
+  final String entityId;
+  final String action; // 'created' | 'edited' | 'completed' | 'reopened' | 'archived' | 'deleted' | 'comment'
+  final String actor; // 'p1' | 'p2' | 'system'
+  final String message;
+  final String createdAt;
+
+  factory HistoryEntry.fromJson(Map<String, dynamic> json) => HistoryEntry(
+        id: (json['id'] ?? '').toString(),
+        entityType: (json['entity_type'] ?? 'task').toString(),
+        entityId: (json['entity_id'] ?? '').toString(),
+        action: (json['action'] ?? 'comment').toString(),
+        actor: (json['actor'] ?? 'system').toString(),
+        message: (json['message'] ?? '').toString(),
+        createdAt: (json['created_at'] ?? '').toString(),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'entity_type': entityType,
+        'entity_id': entityId,
+        'action': action,
+        'actor': actor,
+        'message': message,
+        'created_at': createdAt,
+      };
+}
+
 class BalanceSummary {
   const BalanceSummary({
     required this.netP1Chf,
@@ -518,6 +558,7 @@ class SyncSnapshot {
     required this.groceries,
     required this.tasks,
     required this.notes,
+    this.history = const [],
     required this.fxRates,
     required this.notificationPrefs,
   });
@@ -531,6 +572,7 @@ class SyncSnapshot {
   final List<GroceryItem> groceries;
   final List<TaskItem> tasks;
   final List<NoteItem> notes;
+  final List<HistoryEntry> history;
   final Map<String, double> fxRates;
   final Map<String, bool> notificationPrefs;
 
@@ -543,6 +585,7 @@ class SyncSnapshot {
     List<GroceryItem>? groceries,
     List<TaskItem>? tasks,
     List<NoteItem>? notes,
+    List<HistoryEntry>? history,
     Map<String, double>? fxRates,
     Map<String, bool>? notificationPrefs,
   }) {
@@ -559,6 +602,7 @@ class SyncSnapshot {
       groceries: groceries ?? this.groceries,
       tasks: tasks ?? this.tasks,
       notes: notes ?? this.notes,
+      history: history ?? this.history,
       fxRates: fxRates ?? this.fxRates,
       notificationPrefs: notificationPrefs ?? this.notificationPrefs,
     );
@@ -599,6 +643,9 @@ class SyncSnapshot {
       notes: ((json['notes'] as List?) ?? const [])
           .map((e) => NoteItem.fromJson(e as Map<String, dynamic>))
           .toList(),
+      history: ((json['history'] as List?) ?? const [])
+          .map((e) => HistoryEntry.fromJson(e as Map<String, dynamic>))
+          .toList(),
       fxRates: fx,
       notificationPrefs: prefs,
     );
@@ -614,6 +661,7 @@ class SyncSnapshot {
         'groceries': groceries.map((e) => e.toJson()).toList(),
         'tasks': tasks.map((e) => e.toJson()).toList(),
         'notes': notes.map((e) => e.toJson()).toList(),
+        'history': history.map((e) => e.toJson()).toList(),
         'fx_rates': fxRates,
         'notification_prefs': notificationPrefs,
       };
@@ -712,6 +760,11 @@ class NotificationRuleDescriptor {
       id: 'note_added',
       label: 'New shared note',
       description: 'Notify when your partner creates a shared note or list entry.',
+    ),
+    NotificationRuleDescriptor(
+      id: 'comment_added',
+      label: 'New comment on expense or task',
+      description: 'Notify when your partner comments on a shared expense or task.',
     ),
     NotificationRuleDescriptor(
       id: 'app_update_available',

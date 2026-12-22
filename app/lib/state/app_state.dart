@@ -549,6 +549,46 @@ class DuoHubController extends Notifier<DuoHubState> {
     );
   }
 
+  // --- HISTORY COMMENTS (Expenses & Tasks) ---
+
+  Future<void> addComment({
+    required String entityType,
+    required String entityId,
+    required String message,
+  }) async {
+    final clean = message.trim();
+    if (clean.isEmpty) return;
+
+    final entryId = _uuid.v4();
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final me = state.snapshot?.me ?? 'p1';
+    final optimistic = HistoryEntry(
+      id: entryId,
+      entityType: entityType,
+      entityId: entityId,
+      action: 'comment',
+      actor: me,
+      message: clean,
+      createdAt: nowIso,
+    );
+
+    await _enqueueAndFlush(
+      PendingMutation(
+        id: _uuid.v4(),
+        method: 'POST',
+        path: '/api/history/comment',
+        body: {
+          'id': entryId,
+          'entity_type': entityType,
+          'entity_id': entityId,
+          'message': clean,
+        },
+        createdAt: nowIso,
+      ),
+      (cur) => cur.copyWith(history: [...cur.history, optimistic]),
+    );
+  }
+
   // --- EXTENSIBLE CONFIG LISTS (stores, aisles, expense_categories, note_tags) ---
 
   Future<void> addConfigListItem(String key, String value) async {

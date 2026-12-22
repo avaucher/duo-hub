@@ -3,6 +3,14 @@ import { authenticateAdmin, authenticatePartner } from './auth.ts';
 import { buildExpenseRecord, calculateBalance, evaluateVersionGate } from './domain.ts';
 import { getFxRatesToChf, refreshFxRatesToChf, resolveFxRateToChf } from './fx.ts';
 import {
+  buildTaskChangeEvents,
+  createHistoryEntry,
+  describeExpenseCreated,
+  describeExpenseEdited,
+  describeTaskCreated,
+} from './history.ts';
+import {
+  buildCommentNotification,
   buildExpenseNotification,
   buildGroceryNotification,
   buildNoteNotification,
@@ -23,6 +31,7 @@ import {
 } from './sheets.ts';
 import type {
   AppConfig,
+  CommentInput,
   Env,
   ExpenseInput,
   GroceryInput,
@@ -239,6 +248,7 @@ export function createWorker(deps: WorkerDeps = {}) {
             groceries: data.groceries,
             tasks: data.tasks,
             notes: data.notes,
+            history: data.history,
             fx_rates: fxRates,
             notification_prefs: notifPrefs,
           };
@@ -297,26 +307,54 @@ export function createWorker(deps: WorkerDeps = {}) {
             snapshotData.config.home_currency,
             fetchImpl,
           );
-          const isNew = !input.id || !snapshotData.expenses.some((e) => e.id === input.id);
+          const existing = input.id
+            ? snapshotData.expenses.find((e) => e.id === input.id)
+            : undefined;
+          const isNew = !existing;
           const expense = buildExpenseRecord(
             input,
             fxRate,
             snapshotData.config.home_currency,
-            nowIso,
+            existing?.created_at || nowIso,
           );
           await sheets.upsertExpense(expense);
+
+          const histEntry = createHistoryEntry({
+            entity_type: 'expense',
+            entity_id: expense.id,
+            action: isNew ? 'created' : 'edited',
+            actor: me,
+            message: isNew
+              ? describeExpenseCreated(expense, snapshotData.config)
+              : describeExpenseEdited(existing, expense, snapshotData.config),
+            created_at: nowIso,
+          });
+          await sheets.appendHistory([histEntry]);
 
           if (isNew) {
             const msg = buildExpenseNotification(me, expense, snapshotData.config);
             await notifySafely(env, dispatchNotification(env.DUO_HUB_KV, push, msg), ctx);
           }
-          return jsonResponse({ ok: true, expense }, isNew ? 201 : 200);
+          return jsonResponse({ ok: true, expense, history_entry: histEntry }, isNew ? 201 : 200);
         }
 
         const expenseDeleteMatch = path.match(/^\/api\/expenses\/([^/]+)$/);
         if (request.method === 'DELETE' && expenseDeleteMatch) {
           const id = decodeURIComponent(expenseDeleteMatch[1]);
+          const existing = snapshotData.expenses.find((e) => e.id === id);
           const deleted = await sheets.deleteExpense(id);
+          if (deleted && existing) {
+            await sheets.appendHistory([
+              createHistoryEntry({
+                entity_type: 'expense',
+                entity_id: id,
+                action: 'deleted',
+                actor: me,
+                message: `Deleted expense "${existing.title}" (${snapshotData.config.home_currency} ${existing.amount_chf.toFixed(2)})`,
+                created_at: nowIso,
+              }),
+            ]);
+          }
           return jsonResponse({ ok: true, deleted });
         }
 
@@ -402,20 +440,90 @@ export function createWorker(deps: WorkerDeps = {}) {
 
           await sheets.upsertTask(task);
 
+          const taskHistory = isNew
+            ? [
+                createHistoryEntry({
+                  entity_type: 'task',
+                  entity_id: task.id,
+                  action: 'created',
+                  actor: me,
+                  message: describeTaskCreated(task, snapshotData.config),
+                  created_at: nowIso,
+                }),
+              ]
+            : buildTaskChangeEvents(existing, task, me, snapshotData.config, nowIso);
+
+          if (taskHistory.length > 0) {
+            await sheets.appendHistory(taskHistory);
+          }
+
           if (isNew || wasJustCompleted || wasReassigned) {
             const msg = buildTaskNotification(me, task, snapshotData.config, wasJustCompleted);
             if (msg) {
               await notifySafely(env, dispatchNotification(env.DUO_HUB_KV, push, msg), ctx);
             }
           }
-          return jsonResponse({ ok: true, task }, isNew ? 201 : 200);
+          return jsonResponse({ ok: true, task, history_entries: taskHistory }, isNew ? 201 : 200);
         }
 
         const taskDeleteMatch = path.match(/^\/api\/tasks\/([^/]+)$/);
         if (request.method === 'DELETE' && taskDeleteMatch) {
           const id = decodeURIComponent(taskDeleteMatch[1]);
+          const existing = snapshotData.tasks.find((t) => t.id === id);
           const deleted = await sheets.deleteTask(id);
+          if (deleted && existing) {
+            await sheets.appendHistory([
+              createHistoryEntry({
+                entity_type: 'task',
+                entity_id: id,
+                action: 'deleted',
+                actor: me,
+                message: `Deleted task "${existing.title}"`,
+                created_at: nowIso,
+              }),
+            ]);
+          }
           return jsonResponse({ ok: true, deleted });
+        }
+
+        // --- HISTORY COMMENTS (Expenses & Tasks) ---
+        if (request.method === 'POST' && path === '/api/history/comment') {
+          const input = await parseJsonBody<CommentInput>(request);
+          if (input.entity_type !== 'expense' && input.entity_type !== 'task') {
+            return errorResponse('entity_type must be "expense" or "task".', 400);
+          }
+          const entityId = input.entity_id?.trim();
+          const message = input.message?.trim();
+          if (!entityId) return errorResponse('entity_id is required.', 400);
+          if (!message) return errorResponse('Comment message is required.', 400);
+
+          const entityTitle =
+            input.entity_type === 'expense'
+              ? snapshotData.expenses.find((e) => e.id === entityId)?.title ?? 'Expense'
+              : snapshotData.tasks.find((t) => t.id === entityId)?.title ?? 'Task';
+
+          const entry = createHistoryEntry({
+            id: input.id,
+            entity_type: input.entity_type,
+            entity_id: entityId,
+            action: 'comment',
+            actor: me,
+            message,
+            created_at: nowIso,
+          });
+          await sheets.appendHistory([entry]);
+
+          const msg = buildCommentNotification({
+            actor: me,
+            entityType: input.entity_type,
+            entityId,
+            entityTitle,
+            message,
+            config: snapshotData.config,
+          });
+          await notifySafely(env, dispatchNotification(env.DUO_HUB_KV, push, msg), ctx);
+
+          return jsonResponse({ ok: true, entry }, 201);
         }
 
         // --- NOTES ---

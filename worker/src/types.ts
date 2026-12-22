@@ -106,6 +106,34 @@ export interface BalanceSummary {
   home_currency: string;
 }
 
+export type HistoryEntityType = 'expense' | 'task';
+export type HistoryAction =
+  | 'created'
+  | 'edited'
+  | 'completed'
+  | 'reopened'
+  | 'archived'
+  | 'deleted'
+  | 'comment';
+export type HistoryActor = PartnerId | 'system';
+
+export interface HistoryEntry {
+  id: string;
+  entity_type: HistoryEntityType;
+  entity_id: string;
+  action: HistoryAction;
+  actor: HistoryActor;
+  message: string;
+  created_at: string;
+}
+
+export interface CommentInput {
+  id?: string;
+  entity_type: HistoryEntityType;
+  entity_id: string;
+  message: string;
+}
+
 export type NotificationRuleId =
   | 'expense_added'
   | 'expense_settled'
@@ -115,6 +143,7 @@ export type NotificationRuleId =
   | 'task_completed'
   | 'task_due_reminder'
   | 'note_added'
+  | 'comment_added'
   | 'app_update_available';
 
 export type NotificationPrefs = Record<NotificationRuleId, boolean>;
@@ -129,6 +158,7 @@ export interface SyncSnapshot {
   groceries: GroceryItem[];
   tasks: TaskItem[];
   notes: NoteItem[];
+  history: HistoryEntry[];
   fx_rates: Record<string, number>;
   notification_prefs: NotificationPrefs;
 }

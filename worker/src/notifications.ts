@@ -76,6 +76,12 @@ export const NOTIFICATION_RULES: NotificationRuleMeta[] = [
     defaultEnabled: false,
   },
   {
+    id: 'comment_added',
+    label: 'New comment on expense or task',
+    description: 'Notify when your partner comments on a shared expense or task.',
+    defaultEnabled: true,
+  },
+  {
     id: 'app_update_available',
     label: 'App update available',
     description: 'Notify when a new Duo Hub APK release is ready to install.',
@@ -308,6 +314,28 @@ export function buildNoteNotification(
     title: `New note: ${note.title}`,
     body: `${name} added a note in ${note.tag}.`,
     data: { tab: 'notes', id: note.id },
+  };
+}
+
+export function buildCommentNotification(params: {
+  actor: PartnerId;
+  entityType: 'expense' | 'task';
+  entityId: string;
+  entityTitle: string;
+  message: string;
+  config: AppConfig;
+}): PushMessage {
+  const name = partnerDisplayName(params.actor, params.config);
+  const kind = params.entityType === 'expense' ? 'expense' : 'task';
+  return {
+    to: otherPartner(params.actor),
+    rule: 'comment_added',
+    title: `Comment on ${kind}: ${params.entityTitle}`,
+    body: `${name}: ${params.message}`,
+    data: {
+      tab: params.entityType === 'expense' ? 'expenses' : 'tasks',
+      id: params.entityId,
+    },
   };
 }
 

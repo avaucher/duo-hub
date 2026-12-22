@@ -4,6 +4,10 @@ import type {
   Env,
   Expense,
   GroceryItem,
+  HistoryAction,
+  HistoryActor,
+  HistoryEntityType,
+  HistoryEntry,
   ItemStatus,
   NoteItem,
   PartnerId,
@@ -20,6 +24,7 @@ export const TAB_NAMES = {
   groceries: 'Groceries',
   tasks: 'Tasks',
   notes: 'Notes',
+  history: 'History',
   config: 'Config',
   summary: 'Summary',
   archive: 'Archive',
@@ -43,6 +48,7 @@ export interface SheetSnapshotData {
   groceries: GroceryItem[];
   tasks: TaskItem[];
   notes: NoteItem[];
+  history: HistoryEntry[];
 }
 
 export interface SheetsRepository {
@@ -55,6 +61,7 @@ export interface SheetsRepository {
   deleteTask(id: string): Promise<boolean>;
   upsertNote(note: NoteItem): Promise<void>;
   deleteNote(id: string): Promise<boolean>;
+  appendHistory(entries: HistoryEntry[]): Promise<void>;
   setConfigValue(key: string, value: string): Promise<void>;
   archiveOldDoneItems(olderThanDays: number, now?: Date): Promise<{ archivedGroceries: number; archivedTasks: number }>;
 }
@@ -284,6 +291,58 @@ export function noteToRow(n: NoteItem): (string | boolean)[] {
   ];
 }
 
+function asHistoryEntityType(v: unknown): HistoryEntityType {
+  return String(v ?? '').trim().toLowerCase() === 'expense' ? 'expense' : 'task';
+}
+
+function asHistoryAction(v: unknown): HistoryAction {
+  const s = String(v ?? '').trim().toLowerCase();
+  if (
+    s === 'created' ||
+    s === 'edited' ||
+    s === 'completed' ||
+    s === 'reopened' ||
+    s === 'archived' ||
+    s === 'deleted' ||
+    s === 'comment'
+  ) {
+    return s;
+  }
+  return 'comment';
+}
+
+function asHistoryActor(v: unknown): HistoryActor {
+  const s = String(v ?? '').trim().toLowerCase();
+  if (s === 'p1' || s === 'p2' || s === 'system') return s;
+  return 'system';
+}
+
+export function rowToHistory(row: unknown[]): HistoryEntry | null {
+  const id = asString(row[0]);
+  if (!id) return null;
+  return {
+    id,
+    entity_type: asHistoryEntityType(row[1]),
+    entity_id: asString(row[2]),
+    action: asHistoryAction(row[3]),
+    actor: asHistoryActor(row[4]),
+    message: asString(row[5]),
+    created_at: asString(row[6]),
+  };
+}
+
+export function historyToRow(h: HistoryEntry): string[] {
+  return [
+    h.id,
+    h.entity_type,
+    h.entity_id,
+    h.action,
+    h.actor,
+    h.message,
+    h.created_at,
+  ];
+}
+
 export function rowsToConfig(rows: unknown[][]): AppConfig {
   const map = new Map<string, string>();
   for (const row of rows) {
@@ -364,6 +423,7 @@ export class GoogleSheetsRepository implements SheetsRepository {
       `${TAB_NAMES.tasks}!A2:I`,
       `${TAB_NAMES.notes}!A2:G`,
       `${TAB_NAMES.config}!A2:B`,
+      `${TAB_NAMES.history}!A2:G`,
     ];
     const query = ranges.map((r) => `ranges=${encodeURIComponent(r)}`).join('&');
     const url = `${this.baseUrl()}/values:batchGet?${query}&valueRenderOption=UNFORMATTED_VALUE`;
@@ -375,8 +435,9 @@ export class GoogleSheetsRepository implements SheetsRepository {
     const tasks = (vr[2]?.values ?? []).map(rowToTask).filter((x): x is TaskItem => x !== null);
     const notes = (vr[3]?.values ?? []).map(rowToNote).filter((x): x is NoteItem => x !== null);
     const config = rowsToConfig(vr[4]?.values ?? []);
+    const history = (vr[5]?.values ?? []).map(rowToHistory).filter((x): x is HistoryEntry => x !== null);
 
-    return { config, expenses, groceries, tasks, notes };
+    return { config, expenses, groceries, tasks, notes, history };
   }
 
   private async findRowNumberByKey(tab: string, key: string): Promise<number | null> {
@@ -499,6 +560,16 @@ export class GoogleSheetsRepository implements SheetsRepository {
     return this.deleteRowById(TAB_NAMES.notes, id);
   }
 
+  async appendHistory(entries: HistoryEntry[]): Promise<void> {
+    if (entries.length === 0) return;
+    const range = encodeURIComponent(`${TAB_NAMES.history}!A:G`);
+    const url = `${this.baseUrl()}/values/${range}:append?valueInputOption=RAW&insertDataOption=OVERWRITE`;
+    await this.requestJson(url, {
+      method: 'POST',
+      body: JSON.stringify({ values: entries.map(historyToRow) }),
+    });
+  }
+
   async setConfigValue(key: string, value: string): Promise<void> {
     await this.upsertRow(TAB_NAMES.config, 'B', key, [key, value]);
   }
@@ -534,6 +605,8 @@ export class GoogleSheetsRepository implements SheetsRepository {
       }
     });
 
+    const archivedTaskHistory: HistoryEntry[] = [];
+
     taskRows.forEach((raw, idx) => {
       const t = rowToTask(raw);
       if (t && t.status === 'done' && isOlderThanDays(t.updated_at, olderThanDays, now)) {
@@ -545,6 +618,15 @@ export class GoogleSheetsRepository implements SheetsRepository {
           `${t.title} (${t.assignee})`,
           JSON.stringify(t),
         ]);
+        archivedTaskHistory.push({
+          id: crypto.randomUUID(),
+          entity_type: 'task',
+          entity_id: t.id,
+          action: 'archived',
+          actor: 'system',
+          message: `Archived after ${olderThanDays} days completed`,
+          created_at: nowIso,
+        });
       }
     });
 
@@ -559,6 +641,9 @@ export class GoogleSheetsRepository implements SheetsRepository {
       );
       await this.deleteRowsByNumbers(TAB_NAMES.groceries, groceryRowNumsToDelete);
       await this.deleteRowsByNumbers(TAB_NAMES.tasks, taskRowNumsToDelete);
+      if (archivedTaskHistory.length > 0) {
+        await this.appendHistory(archivedTaskHistory);
+      }
     }
 
     return {

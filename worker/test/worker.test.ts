@@ -13,6 +13,7 @@ import type {
   Env,
   Expense,
   GroceryItem,
+  HistoryEntry,
   KVStore,
   NoteItem,
   SyncSnapshot,
@@ -41,6 +42,7 @@ class MemorySheetsRepository implements SheetsRepository {
     groceries: [],
     tasks: [],
     notes: [],
+    history: [],
   };
 
   async readAll(): Promise<SheetSnapshotData> {
@@ -95,6 +97,10 @@ class MemorySheetsRepository implements SheetsRepository {
     return this.data.notes.length < before;
   }
 
+  async appendHistory(entries: HistoryEntry[]): Promise<void> {
+    this.data.history.push(...entries);
+  }
+
   async setConfigValue(key: string, value: string): Promise<void> {
     if (key === 'latest_version') this.data.config.latest_version = value;
     else if (key === 'apk_download_url') this.data.config.apk_download_url = value;
@@ -123,6 +129,15 @@ class MemorySheetsRepository implements SheetsRepository {
     for (const t of this.data.tasks) {
       if (t.status === 'done' && isOlderThanDays(t.updated_at, olderThanDays, now)) {
         archivedTasks++;
+        this.data.history.push({
+          id: crypto.randomUUID(),
+          entity_type: 'task',
+          entity_id: t.id,
+          action: 'archived',
+          actor: 'system',
+          message: `Archived after ${olderThanDays} days completed`,
+          created_at: now.toISOString(),
+        });
       } else {
         keepTasks.push(t);
       }
@@ -305,5 +320,92 @@ describe('Duo Hub Worker E2E', () => {
     });
     await worker.scheduled({ cron: '0 2 * * SUN' }, env);
     assert.equal(sheets.data.groceries.some((g) => g.id === 'old-g'), false);
+
+    // Verify expense & task history lifecycle + comments + comment notifications
+    const createdTask = sheets.data.tasks[0];
+    assert.ok(
+      sheets.data.history.some(
+        (h) => h.entity_type === 'task' && h.entity_id === createdTask.id && h.action === 'created',
+      ),
+    );
+
+    // Complete then reopen the task -> logs 'completed' and 'reopened'
+    const completeResp = await worker.fetch(
+      new Request('https://api.example/api/tasks', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer tok-b',
+          'Content-Type': 'application/json',
+          'X-App-Version': '1.1.2',
+        },
+        body: JSON.stringify({
+          id: createdTask.id,
+          title: createdTask.title,
+          assignee: createdTask.assignee,
+          status: 'done',
+        }),
+      }),
+      env,
+    );
+    assert.equal(completeResp.status, 200);
+
+    const reopenResp = await worker.fetch(
+      new Request('https://api.example/api/tasks', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer tok-a',
+          'Content-Type': 'application/json',
+          'X-App-Version': '1.1.2',
+        },
+        body: JSON.stringify({
+          id: createdTask.id,
+          title: createdTask.title,
+          assignee: createdTask.assignee,
+          status: 'todo',
+        }),
+      }),
+      env,
+    );
+    assert.equal(reopenResp.status, 200);
+
+    // Add a comment on the expense from Partner A -> logs comment & notifies Partner B
+    const createdExpense = sheets.data.expenses[0];
+    const commentResp = await worker.fetch(
+      new Request('https://api.example/api/history/comment', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer tok-a',
+          'Content-Type': 'application/json',
+          'X-App-Version': '1.1.2',
+        },
+        body: JSON.stringify({
+          entity_type: 'expense',
+          entity_id: createdExpense.id,
+          message: 'Includes lift pass deposit!',
+        }),
+      }),
+      env,
+    );
+    assert.equal(commentResp.status, 201);
+    assert.ok(
+      sheets.data.history.some(
+        (h) => h.entity_type === 'task' && h.entity_id === createdTask.id && h.action === 'completed',
+      ),
+    );
+    assert.ok(
+      sheets.data.history.some(
+        (h) => h.entity_type === 'task' && h.entity_id === createdTask.id && h.action === 'reopened',
+      ),
+    );
+    assert.ok(
+      sheets.data.history.some(
+        (h) =>
+          h.entity_type === 'expense' &&
+          h.entity_id === createdExpense.id &&
+          h.action === 'comment' &&
+          h.message === 'Includes lift pass deposit!',
+      ),
+    );
+    assert.equal(pushed[pushed.length - 1].rule, 'comment_added');
   });
 });

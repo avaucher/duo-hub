@@ -26,6 +26,7 @@ const HEADERS = {
     'status', 'notes', 'created_by', 'updated_at',
   ],
   Notes: ['id', 'title', 'body', 'tag', 'pinned', 'updated_by', 'updated_at'],
+  History: ['id', 'entity_type', 'entity_id', 'action', 'actor', 'message', 'created_at'],
   Config: ['key', 'value'],
   Archive: ['source_tab', 'archived_at', 'id', 'summary', 'raw_json'],
 };
@@ -76,7 +77,7 @@ async function main() {
   const meta = await metaResp.json();
   const existingTitles = new Set((meta.sheets || []).map((s) => s.properties.title));
 
-  const requiredTabs = ['Summary', 'Expenses', 'Groceries', 'Tasks', 'Notes', 'Config', 'Archive'];
+  const requiredTabs = ['Summary', 'Expenses', 'Groceries', 'Tasks', 'Notes', 'History', 'Config', 'Archive'];
   const addReqs = requiredTabs
     .filter((t) => !existingTitles.has(t))
     .map((title) => ({
@@ -95,7 +96,7 @@ async function main() {
   const valueData = [
     { range: 'Summary!A1:B14', values: SUMMARY_ROWS },
     { range: 'Config!A1:B10', values: [HEADERS.Config, ...DEFAULT_CONFIG] },
-    ...['Expenses', 'Groceries', 'Tasks', 'Notes', 'Archive'].map((tab) => ({
+    ...['Expenses', 'Groceries', 'Tasks', 'Notes', 'History', 'Archive'].map((tab) => ({
       range: `${tab}!A1`,
       values: [HEADERS[tab]],
     })),
