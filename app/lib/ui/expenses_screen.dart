@@ -16,7 +16,11 @@ class ExpensesScreen extends ConsumerWidget {
     final cfg = snap.config;
     final bal = snap.balance;
     final cs = Theme.of(context).colorScheme;
-    final sorted = [...snap.expenses]..sort((a, b) => b.date.compareTo(a.date));
+    final sorted = [...snap.expenses]..sort((a, b) {
+        final byDate = b.date.compareTo(a.date);
+        if (byDate != 0) return byDate;
+        return b.createdAt.compareTo(a.createdAt);
+      });
 
     final absNet = bal.netP1Chf.abs();
     final String summaryText;
@@ -86,23 +90,33 @@ class ExpensesScreen extends ConsumerWidget {
           else
             ...sorted.map((e) {
               final isSettlement = e.splitType == 'settlement';
+              final isTransfer = e.splitType == 'transfer';
               final payerName = cfg.partnerName(e.paidBy);
               final foreignNote = e.origCurrency != cfg.homeCurrency
                   ? ' (${e.origCurrency} ${e.origAmount.toStringAsFixed(2)})'
                   : '';
+              final subtitle = isSettlement
+                  ? '${e.date} · Settlement · Paid by $payerName'
+                  : isTransfer
+                      ? '${e.date} · Transfer · Sent by $payerName'
+                      : '${e.date} · Paid by $payerName · ${e.splitType} · ${e.category}';
               return Card.outlined(
                 child: ListTile(
                   leading: CircleAvatar(
-                    backgroundColor: isSettlement ? cs.tertiaryContainer : cs.primaryContainer,
+                    backgroundColor: (isSettlement || isTransfer)
+                        ? cs.tertiaryContainer
+                        : cs.primaryContainer,
                     child: Icon(
-                      isSettlement ? Icons.handshake_outlined : Icons.receipt_long_outlined,
+                      isSettlement
+                          ? Icons.handshake_outlined
+                          : isTransfer
+                              ? Icons.swap_horiz
+                              : Icons.receipt_long_outlined,
                       size: 20,
                     ),
                   ),
                   title: Text(e.title),
-                  subtitle: Text(
-                    '${e.date} · Paid by $payerName · ${e.splitType} · ${e.category}',
-                  ),
+                  subtitle: Text(subtitle),
                   trailing: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.end,
@@ -145,6 +159,7 @@ Future<void> showExpenseDetailSheet(
         final matches = snap?.expenses.where((x) => x.id == expense.id);
         final current = (matches != null && matches.isNotEmpty) ? matches.first : expense;
         final isSettlement = current.splitType == 'settlement';
+        final isTransfer = current.splitType == 'transfer';
         final payerName = cfg.partnerName(current.paidBy);
         final hasForeign = current.origCurrency != cfg.homeCurrency;
 
@@ -217,10 +232,18 @@ Future<void> showExpenseDetailSheet(
                         avatar: Icon(
                           isSettlement
                               ? Icons.handshake_outlined
-                              : Icons.call_split_outlined,
+                              : isTransfer
+                                  ? Icons.swap_horiz
+                                  : Icons.call_split_outlined,
                           size: 16,
                         ),
-                        label: Text(current.splitType),
+                        label: Text(
+                          isSettlement
+                              ? 'Settlement'
+                              : isTransfer
+                                  ? 'Transfer'
+                                  : current.splitType,
+                        ),
                       ),
                       Chip(
                         avatar: const Icon(Icons.label_outline, size: 16),
@@ -495,6 +518,7 @@ Future<void> showTransferSheet(
                         ? null
                         : double.tryParse(fxCtrl.text.replaceAll(',', '.'));
                     final label = isSettleUp ? 'Settlement' : 'Transfer';
+                    final splitKind = isSettleUp ? 'settlement' : 'transfer';
                     Navigator.pop(ctx);
                     await ref.read(duoHubProvider.notifier).saveExpense(
                           date: date,
@@ -503,8 +527,8 @@ Future<void> showTransferSheet(
                           origCurrency: currency,
                           manualFxRate: manualFx,
                           paidBy: sender,
-                          splitType: 'settlement',
-                          category: 'Settlement',
+                          splitType: splitKind,
+                          category: label,
                           notes: noteCtrl.text.trim(),
                         );
                   },

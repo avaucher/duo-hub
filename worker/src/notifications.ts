@@ -244,6 +244,15 @@ export function buildExpenseNotification(
       data: { tab: 'expenses', id: expense.id },
     };
   }
+  if (expense.split_type === 'transfer') {
+    return {
+      to: recipient,
+      rule: 'expense_settled',
+      title: 'Money transfer recorded',
+      body: `${name} recorded a transfer of ${config.home_currency} ${expense.amount_chf.toFixed(2)}.`,
+      data: { tab: 'expenses', id: expense.id },
+    };
+  }
   return {
     to: recipient,
     rule: 'expense_added',

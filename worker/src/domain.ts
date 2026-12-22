@@ -178,6 +178,7 @@ export function computeExpenseSplit(params: {
     }
 
     case 'full_other':
+    case 'transfer':
     case 'settlement': {
       if (params.paidBy === 'p1') {
         p1Rappen = 0;
@@ -243,7 +244,9 @@ export function buildExpenseRecord(
     category:
       input.split_type === 'settlement'
         ? 'Settlement'
-        : input.category?.trim() || 'Other',
+        : input.split_type === 'transfer'
+          ? 'Transfer'
+          : input.category?.trim() || 'Other',
     notes: input.notes?.trim() || '',
     created_at: nowIso,
   };
@@ -272,7 +275,7 @@ export function calculateBalance(
       p2PaidRappen += amt;
     }
     p1ShareRappen += p1Share;
-    if (exp.split_type !== 'settlement') {
+    if (exp.split_type !== 'settlement' && exp.split_type !== 'transfer') {
       totalSpentRappen += amt;
     }
   }

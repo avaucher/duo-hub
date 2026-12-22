@@ -127,6 +127,23 @@ describe('computeExpenseSplit & calculateBalance', () => {
     const afterSettle = calculateBalance([e1, e2, settlement]);
     assert.equal(afterSettle.net_p1_chf, 0);
     assert.equal(afterSettle.total_spent_chf, 114);
+
+    // Direct transfer from Partner A to Partner B adjusts balance without inflating total_spent
+    const transfer = buildExpenseRecord(
+      {
+        id: 'tr1',
+        title: 'Transfer: Alain → Cris',
+        orig_amount: 50,
+        orig_currency: 'CHF',
+        paid_by: 'p1',
+        split_type: 'transfer',
+      },
+      1,
+    );
+    assert.equal(transfer.category, 'Transfer');
+    const afterTransfer = calculateBalance([e1, e2, settlement, transfer]);
+    assert.equal(afterTransfer.net_p1_chf, 50);
+    assert.equal(afterTransfer.total_spent_chf, 114);
   });
 });
 

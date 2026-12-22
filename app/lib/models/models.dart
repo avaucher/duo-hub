@@ -514,7 +514,7 @@ class BalanceSummary {
         p2Paid += amt;
       }
       p1Share += s1;
-      if (e.splitType != 'settlement') {
+      if (e.splitType != 'settlement' && e.splitType != 'transfer') {
         totalSpent += amt;
       }
     }

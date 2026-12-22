@@ -2,7 +2,7 @@ export type PartnerId = 'p1' | 'p2';
 export type TaskAssignee = 'p1' | 'p2' | 'both' | 'either';
 export type Priority = 'high' | 'normal' | 'low';
 export type ItemStatus = 'todo' | 'done';
-export type SplitType = '50/50' | 'exact' | 'percent' | 'full_other' | 'settlement';
+export type SplitType = '50/50' | 'exact' | 'percent' | 'full_other' | 'transfer' | 'settlement';
 
 export interface KVStore {
   get(key: string): Promise<string | null>;

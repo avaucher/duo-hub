@@ -49,7 +49,7 @@ const SUMMARY_ROWS = [
   ['Metric', 'Value'],
   ['Net Balance (CHF, + means Partner B owes Partner A)', '=SUMIF(Expenses!H:H,"p1",Expenses!G:G)-SUM(Expenses!J:J)'],
   ['Status', '=IF(B4>0.005, INDEX(Config!B:B,MATCH("partner_b_name",Config!A:A,0))&" owes "&INDEX(Config!B:B,MATCH("partner_a_name",Config!A:A,0))&" CHF "&TEXT(B4,"0.00"), IF(B4<-0.005, INDEX(Config!B:B,MATCH("partner_a_name",Config!A:A,0))&" owes "&INDEX(Config!B:B,MATCH("partner_b_name",Config!A:A,0))&" CHF "&TEXT(ABS(B4),"0.00"), "All settled up!"))'],
-  ['Total Shared Spend (CHF)', '=SUMIFS(Expenses!G:G,Expenses!I:I,"<>settlement",Expenses!I:I,"<>split_type")'],
+  ['Total Shared Spend (CHF)', '=SUMIFS(Expenses!G:G,Expenses!I:I,"<>settlement",Expenses!I:I,"<>transfer",Expenses!I:I,"<>split_type")'],
   ['Partner A Paid (CHF)', '=SUMIF(Expenses!H:H,"p1",Expenses!G:G)'],
   ['Partner B Paid (CHF)', '=SUMIF(Expenses!H:H,"p2",Expenses!G:G)'],
   ['', ''],

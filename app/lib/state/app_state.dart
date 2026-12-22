@@ -285,7 +285,11 @@ class DuoHubController extends Notifier<DuoHubState> {
       splitType: splitType,
       p1ShareChf: split.$1,
       p2ShareChf: split.$2,
-      category: splitType == 'settlement' ? 'Settlement' : category,
+      category: splitType == 'settlement'
+          ? 'Settlement'
+          : splitType == 'transfer'
+              ? 'Transfer'
+              : category,
       notes: notes.trim(),
       createdAt: nowIso,
     );
@@ -728,6 +732,7 @@ class DuoHubController extends Notifier<DuoHubState> {
         p2 = p2ShareChf != null ? ((p2ShareChf) * 100).round() : (total - p1);
         break;
       case 'full_other':
+      case 'transfer':
       case 'settlement':
         if (paidBy == 'p1') {
           p1 = 0;

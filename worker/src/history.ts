@@ -55,6 +55,9 @@ export function describeExpenseCreated(expense: Expense, config: AppConfig): str
       : `${config.home_currency} ${expense.amount_chf.toFixed(2)}`;
 
   if (expense.split_type === 'settlement') {
+    return `Settled up: ${amountPart} (${payer} → ${receiver})`;
+  }
+  if (expense.split_type === 'transfer') {
     return `Recorded transfer: ${amountPart} (${payer} → ${receiver})`;
   }
   return `Created expense: ${amountPart} (${expense.split_type}, paid by ${payer})`;

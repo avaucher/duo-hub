@@ -126,7 +126,9 @@ function asStatus(v: unknown): ItemStatus {
 
 function asSplitType(v: unknown): SplitType {
   const s = String(v ?? '').trim().toLowerCase();
-  if (s === 'exact' || s === 'percent' || s === 'full_other' || s === 'settlement') return s;
+  if (s === 'exact' || s === 'percent' || s === 'full_other' || s === 'transfer' || s === 'settlement') {
+    return s;
+  }
   return '50/50';
 }
 
