@@ -170,20 +170,25 @@ class HomeScreen extends ConsumerWidget {
               ),
             )
           else
-            ...urgentGroceries.take(5).map(
-              (g) => Card.outlined(
+            ...urgentGroceries.take(5).map((g) {
+              final subtitleParts = [
+                if (g.store.isNotEmpty) g.store,
+                if (g.aisle.isNotEmpty) g.aisle,
+                if (g.store.isEmpty && g.aisle.isEmpty && g.notes.isNotEmpty) g.notes,
+              ];
+              return Card.outlined(
                 child: ListTile(
                   onTap: () => showGroceryDetailSheet(context, ref, g),
                   leading: Icon(Icons.priority_high, color: cs.error),
                   title: Text(g.qty.isNotEmpty ? '${g.item} (${g.qty})' : g.item),
-                  subtitle: Text('${g.store} · ${g.aisle}'),
+                  subtitle: subtitleParts.isNotEmpty ? Text(subtitleParts.join(' · ')) : null,
                   trailing: Checkbox(
                     value: g.isDone,
                     onChanged: (_) => ref.read(duoHubProvider.notifier).toggleGrocery(g),
                   ),
                 ),
-              ),
-            ),
+              );
+            }),
 
           if (pinnedNotes.isNotEmpty) ...[
             const SizedBox(height: 14),

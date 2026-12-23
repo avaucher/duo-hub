@@ -344,8 +344,8 @@ class DuoHubController extends Notifier<DuoHubState> {
     required String item,
     String qty = '',
     String priority = 'normal',
-    required String aisle,
-    required String store,
+    String aisle = '',
+    String store = '',
     String notes = '',
     String status = 'todo',
   }) async {
@@ -353,12 +353,13 @@ class DuoHubController extends Notifier<DuoHubState> {
     final nowIso = DateTime.now().toUtc().toIso8601String();
     final me = state.snapshot?.me ?? 'p1';
     final cleanStore = store.trim();
+    final cleanAisle = aisle.trim();
     final optimistic = GroceryItem(
       id: recordId,
       item: item.trim(),
       qty: qty.trim(),
       priority: priority,
-      aisle: aisle,
+      aisle: cleanAisle,
       store: cleanStore,
       notes: notes.trim(),
       status: status,
@@ -385,7 +386,8 @@ class DuoHubController extends Notifier<DuoHubState> {
       ),
       (cur) {
         final nextItems = [...cur.groceries.where((g) => g.id != recordId), optimistic];
-        final hasStore = cur.config.stores.any((s) => s.toLowerCase() == cleanStore.toLowerCase());
+        final hasStore = cleanStore.isEmpty ||
+            cur.config.stores.any((s) => s.toLowerCase() == cleanStore.toLowerCase());
         final nextConfig = hasStore
             ? cur.config
             : cur.config.copyWith(stores: [...cur.config.stores, cleanStore]);

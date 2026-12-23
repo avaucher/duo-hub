@@ -52,8 +52,11 @@ class _GroceriesScreenState extends ConsumerState<GroceriesScreen> {
 
     final cs = Theme.of(context).colorScheme;
     final stores = snap.config.stores;
+    final hasUnstored = snap.groceries.any((g) => g.store.isEmpty);
+    final selectedStore = (_selectedStore == '__none__' && !hasUnstored) ? 'All' : _selectedStore;
     final filtered = snap.groceries.where((g) {
-      if (_selectedStore != 'All' && g.store.toLowerCase() != _selectedStore.toLowerCase()) {
+      if (selectedStore == '__none__') return g.store.isEmpty;
+      if (selectedStore != 'All' && g.store.toLowerCase() != selectedStore.toLowerCase()) {
         return false;
       }
       return true;
@@ -67,11 +70,13 @@ class _GroceriesScreenState extends ConsumerState<GroceriesScreen> {
       });
     final done = filtered.where((g) => g.isDone).toList();
 
-    // Group active items by aisle
+    // Group active items by aisle/category
     final byAisle = <String, List<GroceryItem>>{};
     for (final g in todo) {
       byAisle.putIfAbsent(g.aisle, () => []).add(g);
     }
+    final showAisleHeaders =
+        byAisle.length > 1 || (byAisle.length == 1 && byAisle.keys.first.isNotEmpty);
 
     return RefreshIndicator(
       onRefresh: () => ref.read(duoHubProvider.notifier).syncNow(),
@@ -84,16 +89,24 @@ class _GroceriesScreenState extends ConsumerState<GroceriesScreen> {
               children: [
                 FilterChip(
                   label: const Text('All'),
-                  selected: _selectedStore == 'All',
+                  selected: selectedStore == 'All',
                   onSelected: (_) => setState(() => _selectedStore = 'All'),
                 ),
                 const SizedBox(width: 8),
+                if (hasUnstored) ...[
+                  FilterChip(
+                    label: const Text('No store'),
+                    selected: selectedStore == '__none__',
+                    onSelected: (_) => setState(() => _selectedStore = '__none__'),
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 ...stores.map(
                   (s) => Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: FilterChip(
                       label: Text(s),
-                      selected: _selectedStore == s,
+                      selected: selectedStore == s,
                       onSelected: (_) => setState(() => _selectedStore = s),
                     ),
                   ),
@@ -114,18 +127,23 @@ class _GroceriesScreenState extends ConsumerState<GroceriesScreen> {
             )
           else
             for (final entry in byAisle.entries) ...[
-              Padding(
-                padding: const EdgeInsets.only(top: 8, bottom: 4, left: 4),
-                child: Text(
-                  entry.key,
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: cs.primary,
-                        fontWeight: FontWeight.bold,
-                      ),
+              if (showAisleHeaders)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8, bottom: 4, left: 4),
+                  child: Text(
+                    entry.key.isNotEmpty ? entry.key : 'Uncategorized',
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                          color: cs.primary,
+                          fontWeight: FontWeight.bold,
+                        ),
+                  ),
                 ),
-              ),
-              ...entry.value.map(
-                (g) => Card.outlined(
+              ...entry.value.map((g) {
+                final subtitleParts = [
+                  if (g.store.isNotEmpty) g.store,
+                  if (g.notes.isNotEmpty) g.notes,
+                ];
+                return Card.outlined(
                   child: ListTile(
                     onTap: () => showGroceryDetailSheet(context, ref, g),
                     title: Row(
@@ -150,18 +168,20 @@ class _GroceriesScreenState extends ConsumerState<GroceriesScreen> {
                           ),
                       ],
                     ),
-                    subtitle: Text(
-                      g.notes.isNotEmpty ? '${g.store} · ${g.notes}' : g.store,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                    subtitle: subtitleParts.isNotEmpty
+                        ? Text(
+                            subtitleParts.join(' · '),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          )
+                        : null,
                     trailing: Checkbox(
                       value: g.isDone,
                       onChanged: (_) => ref.read(duoHubProvider.notifier).toggleGrocery(g),
                     ),
                   ),
-                ),
-              ),
+                );
+              }),
             ],
           if (done.isNotEmpty) ...[
             const SizedBox(height: 16),
@@ -171,22 +191,28 @@ class _GroceriesScreenState extends ConsumerState<GroceriesScreen> {
               label: Text('Checked off (${done.length})'),
             ),
             if (_showDone)
-              ...done.map(
-                (g) => Card.outlined(
+              ...done.map((g) {
+                final doneSubtitleParts = [
+                  if (g.store.isNotEmpty) g.store,
+                  if (g.aisle.isNotEmpty) g.aisle,
+                ];
+                return Card.outlined(
                   child: ListTile(
                     onTap: () => showGroceryDetailSheet(context, ref, g),
                     title: Text(
                       g.item,
                       style: const TextStyle(decoration: TextDecoration.lineThrough),
                     ),
-                    subtitle: Text('${g.store} · ${g.aisle}'),
+                    subtitle: doneSubtitleParts.isNotEmpty
+                        ? Text(doneSubtitleParts.join(' · '))
+                        : null,
                     trailing: Checkbox(
                       value: true,
                       onChanged: (_) => ref.read(duoHubProvider.notifier).toggleGrocery(g),
                     ),
                   ),
-                ),
-              ),
+                );
+              }),
           ],
         ],
       ),
@@ -251,14 +277,16 @@ Future<void> showGroceryDetailSheet(
               spacing: 8,
               runSpacing: 6,
               children: [
-                Chip(
-                  avatar: const Icon(Icons.storefront_outlined, size: 16),
-                  label: Text(g.store),
-                ),
-                Chip(
-                  avatar: const Icon(Icons.category_outlined, size: 16),
-                  label: Text(g.aisle),
-                ),
+                if (g.store.isNotEmpty)
+                  Chip(
+                    avatar: const Icon(Icons.storefront_outlined, size: 16),
+                    label: Text(g.store),
+                  ),
+                if (g.aisle.isNotEmpty)
+                  Chip(
+                    avatar: const Icon(Icons.category_outlined, size: 16),
+                    label: Text(g.aisle),
+                  ),
                 Chip(
                   backgroundColor: g.priority == 'high' ? cs.errorContainer : null,
                   label: Text(
@@ -335,9 +363,18 @@ Future<void> showGroceryEditorSheet(
   final customStoreCtrl = TextEditingController();
 
   var priority = existing?.priority ?? 'normal';
-  var aisle = existing?.aisle ?? cfg.aisles.first;
-  var store = existing?.store ?? cfg.stores.first;
+  var aisle = existing?.aisle ?? '';
+  var store = existing?.store ?? '';
   var addingCustomStore = false;
+
+  final storeOptions = [
+    ...cfg.stores,
+    if (store.isNotEmpty && !cfg.stores.contains(store)) store,
+  ];
+  final aisleOptions = [
+    ...cfg.aisles,
+    if (aisle.isNotEmpty && !cfg.aisles.contains(aisle)) aisle,
+  ];
 
   await showModalBottomSheet<void>(
     context: context,
@@ -417,13 +454,17 @@ Future<void> showGroceryEditorSheet(
                 children: [
                   Expanded(
                     child: DropdownButtonFormField<String>(
-                      value: cfg.stores.contains(store) ? store : cfg.stores.first,
+                      isExpanded: true,
+                      value: addingCustomStore
+                          ? '__new__'
+                          : (storeOptions.contains(store) ? store : ''),
                       decoration: const InputDecoration(
                         labelText: 'Store',
                         border: OutlineInputBorder(),
                       ),
                       items: [
-                        ...cfg.stores.map((s) => DropdownMenuItem(value: s, child: Text(s))),
+                        const DropdownMenuItem(value: '', child: Text('None')),
+                        ...storeOptions.map((s) => DropdownMenuItem(value: s, child: Text(s))),
                         const DropdownMenuItem(value: '__new__', child: Text('+ Add new store...')),
                       ],
                       onChanged: (v) => setModalState(() {
@@ -439,15 +480,17 @@ Future<void> showGroceryEditorSheet(
                   const SizedBox(width: 10),
                   Expanded(
                     child: DropdownButtonFormField<String>(
-                      value: cfg.aisles.contains(aisle) ? aisle : cfg.aisles.first,
+                      isExpanded: true,
+                      value: aisleOptions.contains(aisle) ? aisle : '',
                       decoration: const InputDecoration(
                         labelText: 'Aisle / Category',
                         border: OutlineInputBorder(),
                       ),
-                      items: cfg.aisles
-                          .map((a) => DropdownMenuItem(value: a, child: Text(a)))
-                          .toList(),
-                      onChanged: (v) => setModalState(() => aisle = v ?? aisle),
+                      items: [
+                        const DropdownMenuItem(value: '', child: Text('None')),
+                        ...aisleOptions.map((a) => DropdownMenuItem(value: a, child: Text(a))),
+                      ],
+                      onChanged: (v) => setModalState(() => aisle = v ?? ''),
                     ),
                   ),
                 ],

@@ -93,4 +93,20 @@ void main() {
       expect(parsed.message, 'Done and verified!');
     });
   });
+
+  group('GroceryItem', () {
+    test('defaults store and aisle to empty when omitted or blank', () {
+      final parsed = GroceryItem.fromJson({
+        'id': 'g1',
+        'item': 'Tofu',
+        'status': 'todo',
+      });
+      expect(parsed.store, '');
+      expect(parsed.aisle, '');
+
+      final roundTripped = GroceryItem.fromJson(parsed.toJson());
+      expect(roundTripped.store, '');
+      expect(roundTripped.aisle, '');
+    });
+  });
 }

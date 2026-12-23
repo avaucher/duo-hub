@@ -6,6 +6,7 @@ import {
   DEFAULT_CONFIG,
   isOlderThanDays,
   parseConfigList,
+  rowToGrocery,
   type SheetSnapshotData,
   type SheetsRepository,
 } from '../src/sheets.ts';
@@ -407,5 +408,95 @@ describe('Duo Hub Worker E2E', () => {
       ),
     );
     assert.equal(pushed[pushed.length - 1].rule, 'comment_added');
+  });
+
+  it('defaults grocery store and aisle to empty and allows clearing them on edit', async () => {
+    const kv = createMemoryKv();
+    const sheets = new MemorySheetsRepository();
+    const pushed: PushMessage[] = [];
+    const transport: PushTransport = {
+      async send(_token, msg) {
+        pushed.push(msg);
+      },
+    };
+    await kv.put('fcm_token_p2', 'device-b-fcm');
+
+    const worker = createWorker({
+      createSheets: () => sheets,
+      createPushTransport: () => transport,
+      now: () => new Date('2026-12-23T15:00:00Z'),
+    });
+
+    const env: Env = {
+      DUO_HUB_KV: kv,
+      SPREADSHEET_ID: 'sheet-1',
+      GOOGLE_SERVICE_ACCOUNT_JSON: '{}',
+      PARTNER_A_TOKEN: 'tok-a',
+      PARTNER_B_TOKEN: 'tok-b',
+      TIMEZONE: 'Europe/Zurich',
+    };
+
+    const initialStoreCount = sheets.data.config.stores.length;
+
+    // Create urgent grocery without store or aisle
+    const createResp = await worker.fetch(
+      new Request('https://api.example/api/groceries', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer tok-a', 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          item: 'Tofu',
+          priority: 'high',
+        }),
+      }),
+      env,
+    );
+    assert.equal(createResp.status, 201);
+    const created = (await createResp.json()) as { ok: boolean; grocery: GroceryItem };
+    assert.equal(created.grocery.store, '');
+    assert.equal(created.grocery.aisle, '');
+    assert.equal(sheets.data.config.stores.length, initialStoreCount);
+    assert.equal(pushed.length, 1);
+    assert.equal(pushed[0].body, 'Partner A added Tofu.');
+
+    // Assign a store and aisle, then clear them back to empty on edit
+    const assignResp = await worker.fetch(
+      new Request('https://api.example/api/groceries', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer tok-a', 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: created.grocery.id,
+          item: 'Tofu',
+          store: 'Migros',
+          aisle: 'Produce',
+        }),
+      }),
+      env,
+    );
+    assert.equal(assignResp.status, 200);
+    assert.equal(sheets.data.groceries[0].store, 'Migros');
+    assert.equal(sheets.data.groceries[0].aisle, 'Produce');
+
+    const clearResp = await worker.fetch(
+      new Request('https://api.example/api/groceries', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer tok-a', 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: created.grocery.id,
+          item: 'Tofu',
+          store: '',
+          aisle: '',
+        }),
+      }),
+      env,
+    );
+    assert.equal(clearResp.status, 200);
+    assert.equal(sheets.data.groceries[0].store, '');
+    assert.equal(sheets.data.groceries[0].aisle, '');
+    assert.equal(sheets.data.config.stores.length, initialStoreCount);
+
+    const parsedBlankRow = rowToGrocery(['g-blank', 'Tofu', '', 'normal', '', '', '', 'todo', 'p1']);
+    assert.ok(parsedBlankRow);
+    assert.equal(parsedBlankRow.aisle, '');
+    assert.equal(parsedBlankRow.store, '');
   });
 });

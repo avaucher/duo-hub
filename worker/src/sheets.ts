@@ -213,8 +213,8 @@ export function rowToGrocery(row: unknown[]): GroceryItem | null {
     item: asString(row[1]),
     qty: asString(row[2]),
     priority: asPriority(row[3]),
-    aisle: asString(row[4], 'Other'),
-    store: asString(row[5], 'Migros'),
+    aisle: asString(row[4]),
+    store: asString(row[5]),
     notes: asString(row[6]),
     status: asStatus(row[7]),
     added_by: asPartner(row[8]),
@@ -601,7 +601,7 @@ export class GoogleSheetsRepository implements SheetsRepository {
           TAB_NAMES.groceries,
           nowIso,
           g.id,
-          `${g.item}${g.qty ? ` (${g.qty})` : ''} [${g.store}]`,
+          `${g.item}${g.qty ? ` (${g.qty})` : ''}${g.store ? ` [${g.store}]` : ''}`,
           JSON.stringify(g),
         ]);
       }

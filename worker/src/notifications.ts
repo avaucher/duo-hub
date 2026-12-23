@@ -274,7 +274,7 @@ export function buildGroceryNotification(
     to: recipient,
     rule: isHigh ? 'grocery_added_high' : 'grocery_added_any',
     title: isHigh ? `Urgent grocery: ${item.item}` : `Grocery added: ${item.item}`,
-    body: `${name} added ${item.qty ? `${item.qty} ` : ''}${item.item} (${item.store}).`,
+    body: `${name} added ${item.qty ? `${item.qty} ` : ''}${item.item}${item.store ? ` (${item.store})` : ''}.`,
     data: { tab: 'groceries', id: item.id },
   };
 }

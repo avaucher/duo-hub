@@ -369,14 +369,16 @@ export function createWorker(deps: WorkerDeps = {}) {
             : undefined;
           const isNew = !existing;
           const storeName =
-            input.store?.trim() || existing?.store || snapshotData.config.stores[0] || 'Migros';
+            input.store !== undefined ? input.store.trim() : (existing?.store ?? '');
+          const aisleName =
+            input.aisle !== undefined ? input.aisle.trim() : (existing?.aisle ?? '');
 
           const grocery: GroceryItem = {
             id: existing?.id || input.id?.trim() || crypto.randomUUID(),
             item: itemTitle,
             qty: input.qty?.trim() ?? existing?.qty ?? '',
             priority: input.priority ?? existing?.priority ?? 'normal',
-            aisle: input.aisle?.trim() || existing?.aisle || 'Other',
+            aisle: aisleName,
             store: storeName,
             notes: input.notes?.trim() ?? existing?.notes ?? '',
             status: input.status ?? existing?.status ?? 'todo',
@@ -387,12 +389,14 @@ export function createWorker(deps: WorkerDeps = {}) {
           await sheets.upsertGrocery(grocery);
 
           // Automatically persist newly entered store names to Config.stores
-          const knownStore = snapshotData.config.stores.some(
-            (s) => s.toLowerCase() === storeName.toLowerCase(),
-          );
-          if (!knownStore) {
-            const nextStores = [...snapshotData.config.stores, storeName];
-            await sheets.setConfigValue('stores', serializeConfigList(nextStores));
+          if (storeName) {
+            const knownStore = snapshotData.config.stores.some(
+              (s) => s.toLowerCase() === storeName.toLowerCase(),
+            );
+            if (!knownStore) {
+              const nextStores = [...snapshotData.config.stores, storeName];
+              await sheets.setConfigValue('stores', serializeConfigList(nextStores));
+            }
           }
 
           if (isNew) {
