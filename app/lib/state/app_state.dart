@@ -88,11 +88,25 @@ class DuoHubState {
   }
 }
 
+final localStoreProvider = Provider<LocalStore>((ref) => LocalStore());
+
+final apiClientFactoryProvider = Provider<
+    DuoHubApiClient Function(String baseUrl, String token, String appVersion)>(
+  (ref) => (baseUrl, token, appVersion) => DuoHubApiClient(
+        baseUrl: baseUrl,
+        token: token,
+        appVersion: appVersion,
+      ),
+);
+
 final duoHubProvider = NotifierProvider<DuoHubController, DuoHubState>(DuoHubController.new);
 
 class DuoHubController extends Notifier<DuoHubState> {
-  final LocalStore _store = LocalStore();
   final Uuid _uuid = const Uuid();
+  Future<void>? _inFlightSync;
+  bool _syncAgainRequested = false;
+
+  LocalStore get _store => ref.read(localStoreProvider);
 
   @override
   DuoHubState build() {
@@ -103,11 +117,7 @@ class DuoHubController extends Notifier<DuoHubState> {
   DuoHubApiClient? get _api {
     final creds = state.credentials;
     if (creds == null) return null;
-    return DuoHubApiClient(
-      baseUrl: creds.baseUrl,
-      token: creds.token,
-      appVersion: state.appVersion,
-    );
+    return ref.read(apiClientFactoryProvider)(creds.baseUrl, creds.token, state.appVersion);
   }
 
   Future<void> _bootstrap() async {
@@ -141,11 +151,7 @@ class DuoHubController extends Notifier<DuoHubState> {
   Future<void> pair(String baseUrl, String token) async {
     final cleanedUrl = baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
     final cleanedToken = token.trim();
-    final api = DuoHubApiClient(
-      baseUrl: cleanedUrl,
-      token: cleanedToken,
-      appVersion: state.appVersion,
-    );
+    final api = ref.read(apiClientFactoryProvider)(cleanedUrl, cleanedToken, state.appVersion);
 
     // Verify credentials immediately via /api/sync before persisting.
     final snap = await api.sync();
@@ -165,6 +171,7 @@ class DuoHubController extends Notifier<DuoHubState> {
   }
 
   Future<void> unpair() async {
+    _syncAgainRequested = false;
     await _store.clearAll();
     state = DuoHubState(
       initialized: true,
@@ -178,33 +185,67 @@ class DuoHubController extends Notifier<DuoHubState> {
 
   Future<void> syncNow() async {
     final api = _api;
-    if (api == null || state.isSyncing) return;
+    if (api == null) return;
+    if (_inFlightSync != null) {
+      _syncAgainRequested = true;
+      return _inFlightSync!;
+    }
 
+    final future = _runSyncLoop(api);
+    _inFlightSync = future;
+    try {
+      await future;
+    } finally {
+      if (identical(_inFlightSync, future)) {
+        _inFlightSync = null;
+      }
+    }
+  }
+
+  Future<void> _runSyncLoop(DuoHubApiClient api) async {
     state = state.copyWith(isSyncing: true, clearError: true);
     try {
-      // 1. Replay queued offline mutations first
-      var queue = List<PendingMutation>.from(state.pendingQueue);
-      while (queue.isNotEmpty) {
-        final next = queue.first;
-        await api.sendMutation(next);
-        queue = queue.sublist(1);
-        await _store.saveQueue(queue);
-        state = state.copyWith(pendingQueue: queue);
+      while (true) {
+        // 1. Drain all queued offline/in-flight mutations sequentially, always reading
+        //    the live state.pendingQueue so mutations added mid-flight are never dropped.
+        while (state.pendingQueue.isNotEmpty) {
+          final next = state.pendingQueue.first;
+          await api.sendMutation(next);
+          if (state.credentials == null) return;
+          final remaining = state.pendingQueue.where((m) => m.id != next.id).toList();
+          state = state.copyWith(pendingQueue: remaining);
+          await _store.saveQueue(remaining);
+        }
+
+        // Reset before api.sync() so any mutation or manual refresh triggered while
+        // the sync request is in flight causes another pass instead of clobbering UI.
+        _syncAgainRequested = false;
+
+        // 2. Fetch authoritative snapshot from Google Sheet
+        final snap = await api.sync();
+        if (state.credentials == null) return;
+        if (state.pendingQueue.isNotEmpty || _syncAgainRequested) {
+          continue;
+        }
+
+        await _store.saveSnapshot(snap);
+        if (state.credentials == null) return;
+        if (state.pendingQueue.isNotEmpty || _syncAgainRequested) {
+          continue;
+        }
+
+        state = state.copyWith(
+          snapshot: snap,
+          isSyncing: false,
+          isOffline: false,
+          blockedVersion:
+              snap.version.status == VersionGateStatus.updateRequired ? snap.version : null,
+          clearBlockedVersion: snap.version.status != VersionGateStatus.updateRequired,
+        );
+        return;
       }
-
-      // 2. Fetch authoritative snapshot from Google Sheet
-      final snap = await api.sync();
-      await _store.saveSnapshot(snap);
-
-      state = state.copyWith(
-        snapshot: snap,
-        isSyncing: false,
-        isOffline: false,
-        blockedVersion:
-            snap.version.status == VersionGateStatus.updateRequired ? snap.version : null,
-        clearBlockedVersion: snap.version.status != VersionGateStatus.updateRequired,
-      );
     } on UpgradeRequiredException catch (e) {
+      _syncAgainRequested = false;
       state = state.copyWith(
         isSyncing: false,
         isOffline: false,
@@ -212,6 +253,7 @@ class DuoHubController extends Notifier<DuoHubState> {
         lastError: e.version.message,
       );
     } catch (e) {
+      _syncAgainRequested = false;
       state = state.copyWith(
         isSyncing: false,
         isOffline: true,
@@ -225,15 +267,20 @@ class DuoHubController extends Notifier<DuoHubState> {
     SyncSnapshot Function(SyncSnapshot current) optimisticUpdate,
   ) async {
     final snap = state.snapshot;
-    if (snap != null) {
-      final updated = optimisticUpdate(snap);
-      await _store.saveSnapshot(updated);
-      state = state.copyWith(snapshot: updated);
-    }
-
+    final updatedSnap = snap != null ? optimisticUpdate(snap) : null;
     final nextQueue = [...state.pendingQueue, mutation];
-    await _store.saveQueue(nextQueue);
-    state = state.copyWith(pendingQueue: nextQueue);
+
+    // Update in-memory state synchronously before any await so rapid taps never
+    // read a stale snapshot or drop each other from pendingQueue.
+    state = state.copyWith(
+      snapshot: updatedSnap ?? state.snapshot,
+      pendingQueue: nextQueue,
+    );
+
+    if (updatedSnap != null) {
+      await _store.saveSnapshot(state.snapshot ?? updatedSnap);
+    }
+    await _store.saveQueue(state.pendingQueue);
 
     await syncNow();
   }

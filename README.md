@@ -13,7 +13,7 @@ A private two-person Android daily-use app (**Flutter**, Material 3 dynamic colo
 - **Notifications (event-driven, no Sheet polling):** Instant FCM push notifications fire when a partner logs/updates items via the app or when GitHub Actions publishes a new APK release (`POST /admin/release`). Daily task due-date reminders + FX rate refresh run via Cloudflare Cron at `06:30 UTC` (`07:30 CET` / `08:30 CEST`).
 - **Archiving:** A weekly Sunday cron (`02:00 UTC`) moves `done` **Groceries** and **Tasks** older than 30 days into the `Archive` tab. **`Expenses` and `Notes` are never auto-archived**, so the running CHF balance and full history stay intact.
 - **GitHub PAT (`GITHUB_TOKEN` Worker secret):** Read-only fine-grained PAT on `avaucher/duo-hub` used by the Worker to stream private release APKs for 1-tap phone updates. Rotate anytime via `cd worker && npx wrangler secret put GITHUB_TOKEN`.
-- **Shipping updates:** Bump `version:` in `app/pubspec.yaml`, commit, then `git tag vX.Y.Z && git push origin main vX.Y.Z`. Patch bumps show a banner; minor/major bumps require updating. Deploy Worker changes via `cd worker && npm run deploy`.
+- **Shipping updates:** Bump `version:` in `app/pubspec.yaml`, commit, then `git tag vX.Y.Z && git push origin main vX.Y.Z`. Patch bumps show a banner; minor/major bumps require updating. Worker changes under `worker/` auto-deploy on push to `main` via `.github/workflows/deploy-worker.yml` once `CLOUDFLARE_API_TOKEN` is set in GitHub Actions secrets (or deploy manually via `cd worker && npm run deploy`).
 
 ---
 
