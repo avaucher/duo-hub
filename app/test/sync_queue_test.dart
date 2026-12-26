@@ -282,5 +282,74 @@ void main() {
         isTrue,
       );
     });
+
+    test('editing an expense preserves createdAt and same-day sort order optimistically', () async {
+      const earlier = Expense(
+        id: 'e1',
+        date: '2026-12-26',
+        title: 'Migros',
+        origAmount: 55,
+        origCurrency: 'CHF',
+        fxRate: 1,
+        amountChf: 55,
+        paidBy: 'p1',
+        splitType: '50/50',
+        p1ShareChf: 27.5,
+        p2ShareChf: 27.5,
+        category: 'Groceries',
+        notes: '',
+        createdAt: '2026-12-26T10:29:59.501Z',
+      );
+      const later = Expense(
+        id: 'e2',
+        date: '2026-12-26',
+        title: 'Cake knife',
+        origAmount: 5.5,
+        origCurrency: 'CHF',
+        fxRate: 1,
+        amountChf: 5.5,
+        paidBy: 'p2',
+        splitType: 'percent',
+        p1ShareChf: 0.55,
+        p2ShareChf: 4.95,
+        category: 'Groceries',
+        notes: '',
+        createdAt: '2026-12-26T10:48:29.602Z',
+      );
+
+      final store = _MemoryLocalStore(
+        creds: null,
+        snapshot: _buildSnapshot(const []).copyWith(expenses: const [earlier, later]),
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          localStoreProvider.overrideWithValue(store),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.read(duoHubProvider);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      final ctrl = container.read(duoHubProvider.notifier);
+      await ctrl.saveExpense(
+        id: earlier.id,
+        date: earlier.date,
+        title: 'Migros edited',
+        origAmount: 55,
+        origCurrency: 'CHF',
+        paidBy: 'p1',
+        splitType: 'percent',
+        p1Percent: 10,
+        category: 'Groceries',
+      );
+
+      final expenses = container.read(duoHubProvider).snapshot!.expenses;
+      expect(expenses.map((e) => e.id).toList(), ['e1', 'e2']);
+      expect(expenses.first.createdAt, earlier.createdAt);
+      expect(expenses.first.p1ShareChf, 5.5);
+      expect(sortExpenses(expenses).map((e) => e.id).toList(), ['e2', 'e1']);
+    });
   });
 }

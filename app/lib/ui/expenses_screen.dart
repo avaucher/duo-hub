@@ -16,11 +16,7 @@ class ExpensesScreen extends ConsumerWidget {
     final cfg = snap.config;
     final bal = snap.balance;
     final cs = Theme.of(context).colorScheme;
-    final sorted = [...snap.expenses]..sort((a, b) {
-        final byDate = b.date.compareTo(a.date);
-        if (byDate != 0) return byDate;
-        return b.createdAt.compareTo(a.createdAt);
-      });
+    final sorted = sortExpenses(snap.expenses);
 
     final absNet = bal.netP1Chf.abs();
     final String summaryText;
@@ -50,14 +46,6 @@ class ExpensesScreen extends ConsumerWidget {
                           fontWeight: FontWeight.bold,
                           color: cs.onSecondaryContainer,
                         ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Total spent: ${cfg.homeCurrency} ${bal.totalSpentChf.toStringAsFixed(2)}',
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
-                        ?.copyWith(color: cs.onSecondaryContainer),
                   ),
                   const SizedBox(height: 12),
                   Wrap(
@@ -92,6 +80,7 @@ class ExpensesScreen extends ConsumerWidget {
               final isSettlement = e.splitType == 'settlement';
               final isTransfer = e.splitType == 'transfer';
               final payerName = cfg.partnerName(e.paidBy);
+              final myShare = e.shareFor(snap.me);
               final foreignNote = e.origCurrency != cfg.homeCurrency
                   ? ' (${e.origCurrency} ${e.origAmount.toStringAsFixed(2)})'
                   : '';
@@ -116,7 +105,23 @@ class ExpensesScreen extends ConsumerWidget {
                     ),
                   ),
                   title: Text(e.title),
-                  subtitle: Text(subtitle),
+                  subtitle: (!isSettlement && !isTransfer)
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(subtitle),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Your share: ${cfg.homeCurrency} ${myShare.toStringAsFixed(2)}',
+                              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                    color: cs.primary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                            ),
+                          ],
+                        )
+                      : Text(subtitle),
                   trailing: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.end,
@@ -560,7 +565,7 @@ Future<void> showExpenseEditorSheet(
   final p1ShareCtrl = TextEditingController(
     text: existing != null ? existing.p1ShareChf.toStringAsFixed(2) : '',
   );
-  final p1PctCtrl = TextEditingController(text: '50');
+  final p1PctCtrl = TextEditingController(text: initialP1PercentText(existing));
   final fxCtrl = TextEditingController(
     text: existing != null && existing.origCurrency != cfg.homeCurrency
         ? existing.fxRate.toString()
@@ -597,6 +602,11 @@ Future<void> showExpenseEditorSheet(
                 snap.fxRates[currency] ??
                 1.0);
         final previewChf = origAmt * rate;
+        final parsedPct = double.tryParse(p1PctCtrl.text.replaceAll(',', '.'));
+        final validPct =
+            parsedPct != null && parsedPct >= 0 && parsedPct <= 100 ? parsedPct : null;
+        final p1PctPreview = validPct != null ? (previewChf * validPct) / 100.0 : null;
+        final p2PctPreview = p1PctPreview != null ? previewChf - p1PctPreview : null;
 
         return Padding(
           padding: EdgeInsets.fromLTRB(
@@ -751,8 +761,12 @@ Future<void> showExpenseEditorSheet(
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     decoration: InputDecoration(
                       labelText: "${cfg.partnerAName}'s percentage (0–100)",
+                      helperText: p1PctPreview != null && p2PctPreview != null
+                          ? '${cfg.partnerAName}: ${cfg.homeCurrency} ${p1PctPreview.toStringAsFixed(2)} · ${cfg.partnerBName}: ${cfg.homeCurrency} ${p2PctPreview.toStringAsFixed(2)}'
+                          : 'Enter a percentage between 0 and 100',
                       border: const OutlineInputBorder(),
                     ),
+                    onChanged: (_) => setModalState(() {}),
                   ),
                 ],
                 const SizedBox(height: 12),
@@ -814,6 +828,9 @@ Future<void> showExpenseEditorSheet(
                     final p1Pct = splitType == 'percent'
                         ? double.tryParse(p1PctCtrl.text.replaceAll(',', '.'))
                         : null;
+                    if (splitType == 'percent' && (p1Pct == null || p1Pct < 0 || p1Pct > 100)) {
+                      return;
+                    }
 
                     Navigator.pop(ctx);
                     await ref.read(duoHubProvider.notifier).saveExpense(

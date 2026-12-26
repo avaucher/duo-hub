@@ -212,6 +212,8 @@ class Expense {
     );
   }
 
+  double shareFor(String partnerId) => partnerId == 'p1' ? p1ShareChf : p2ShareChf;
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'date': date,
@@ -228,6 +230,53 @@ class Expense {
         'notes': notes,
         'created_at': createdAt,
       };
+}
+
+/// Sorts expenses newest-first by [Expense.date], breaking same-day ties by
+/// parsed [Expense.createdAt] descending and finally reverse sheet order
+/// (newer rows are appended at the bottom of the sheet).
+List<Expense> sortExpenses(List<Expense> expenses) {
+  final indexed = <(int, Expense)>[
+    for (var i = 0; i < expenses.length; i++) (i, expenses[i]),
+  ];
+  indexed.sort((a, b) {
+    final ea = a.$2;
+    final eb = b.$2;
+    final byDate = eb.date.trim().compareTo(ea.date.trim());
+    if (byDate != 0) return byDate;
+
+    final ta = DateTime.tryParse(ea.createdAt.trim())?.toUtc().microsecondsSinceEpoch;
+    final tb = DateTime.tryParse(eb.createdAt.trim())?.toUtc().microsecondsSinceEpoch;
+    if (ta != null && tb != null && ta != tb) {
+      return tb.compareTo(ta);
+    }
+
+    // Fall back to reverse original order (later sheet rows appear first).
+    return b.$1.compareTo(a.$1);
+  });
+  return [for (final entry in indexed) entry.$2];
+}
+
+String formatExpensePercent(double percent) {
+  final clamped = percent.clamp(0.0, 100.0);
+  final fixed = clamped.toStringAsFixed(2);
+  if (!fixed.contains('.')) return fixed;
+  return fixed.replaceFirst(RegExp(r'\.?0+$'), '');
+}
+
+/// Computes the initial Partner A percentage string to prefill when opening the
+/// expense editor (preserving the saved split instead of always resetting to 50).
+String initialP1PercentText(Expense? existing) {
+  if (existing == null || existing.splitType == '50/50') return '50';
+  if (existing.splitType == 'full_other' ||
+      existing.splitType == 'transfer' ||
+      existing.splitType == 'settlement') {
+    return existing.paidBy == 'p1' ? '0' : '100';
+  }
+  if (existing.amountChf > 0) {
+    return formatExpensePercent((existing.p1ShareChf / existing.amountChf) * 100.0);
+  }
+  return '50';
 }
 
 class GroceryItem {

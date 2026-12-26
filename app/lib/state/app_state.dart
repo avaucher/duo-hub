@@ -320,6 +320,15 @@ class DuoHubController extends Notifier<DuoHubState> {
 
     final recordId = id ?? _uuid.v4();
     final nowIso = DateTime.now().toUtc().toIso8601String();
+    Expense? existing;
+    if (id != null && snap != null) {
+      for (final e in snap.expenses) {
+        if (e.id == id) {
+          existing = e;
+          break;
+        }
+      }
+    }
     final optimistic = Expense(
       id: recordId,
       date: date,
@@ -338,7 +347,9 @@ class DuoHubController extends Notifier<DuoHubState> {
               ? 'Transfer'
               : category,
       notes: notes.trim(),
-      createdAt: nowIso,
+      createdAt: (existing != null && existing.createdAt.isNotEmpty)
+          ? existing.createdAt
+          : nowIso,
     );
 
     final body = <String, dynamic>{
@@ -366,7 +377,14 @@ class DuoHubController extends Notifier<DuoHubState> {
         createdAt: nowIso,
       ),
       (cur) {
-        final next = [...cur.expenses.where((e) => e.id != recordId), optimistic];
+        final idx = cur.expenses.indexWhere((e) => e.id == recordId);
+        final next = idx >= 0
+            ? [
+                ...cur.expenses.sublist(0, idx),
+                optimistic,
+                ...cur.expenses.sublist(idx + 1),
+              ]
+            : [...cur.expenses, optimistic];
         return cur.copyWith(expenses: next);
       },
     );

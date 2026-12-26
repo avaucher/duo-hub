@@ -109,4 +109,124 @@ void main() {
       expect(roundTripped.aisle, '');
     });
   });
+
+  group('Expense helpers', () {
+    Expense makeExpense({
+      required String id,
+      required String date,
+      required String createdAt,
+      double amountChf = 10,
+      String paidBy = 'p1',
+      String splitType = '50/50',
+      double p1ShareChf = 5,
+      double p2ShareChf = 5,
+    }) =>
+        Expense(
+          id: id,
+          date: date,
+          title: id,
+          origAmount: amountChf,
+          origCurrency: 'CHF',
+          fxRate: 1,
+          amountChf: amountChf,
+          paidBy: paidBy,
+          splitType: splitType,
+          p1ShareChf: p1ShareChf,
+          p2ShareChf: p2ShareChf,
+          category: 'Groceries',
+          notes: '',
+          createdAt: createdAt,
+        );
+
+    test('sortExpenses orders newest date first and same-day by parsed timestamp descending', () {
+      final items = [
+        makeExpense(id: 'older-day', date: '2026-12-22', createdAt: '2026-12-22T22:40:45.120Z'),
+        makeExpense(id: 'same-day-first', date: '2026-12-26', createdAt: '2026-12-26T10:29:59Z'),
+        makeExpense(
+          id: 'same-day-half-sec-later',
+          date: '2026-12-26',
+          createdAt: '2026-12-26T10:29:59.501Z',
+        ),
+        makeExpense(id: 'same-day-latest', date: '2026-12-26', createdAt: '2026-12-26T10:48:29.602Z'),
+      ];
+
+      final sorted = sortExpenses(items);
+      expect(
+        sorted.map((e) => e.id).toList(),
+        ['same-day-latest', 'same-day-half-sec-later', 'same-day-first', 'older-day'],
+      );
+    });
+
+    test('sortExpenses falls back to reverse sheet order when createdAt is empty or equal', () {
+      final items = [
+        makeExpense(id: 'row-1', date: '2026-12-26', createdAt: ''),
+        makeExpense(id: 'row-2', date: '2026-12-26', createdAt: ''),
+        makeExpense(id: 'row-3', date: '2026-12-26', createdAt: ''),
+      ];
+      final sorted = sortExpenses(items);
+      expect(sorted.map((e) => e.id).toList(), ['row-3', 'row-2', 'row-1']);
+    });
+
+    test('initialP1PercentText preserves saved percentage on edit', () {
+      expect(initialP1PercentText(null), '50');
+      expect(
+        initialP1PercentText(
+          makeExpense(
+            id: 'pct10',
+            date: '2026-12-26',
+            createdAt: '',
+            amountChf: 5.50,
+            paidBy: 'p2',
+            splitType: 'percent',
+            p1ShareChf: 0.55,
+            p2ShareChf: 4.95,
+          ),
+        ),
+        '10',
+      );
+      expect(
+        initialP1PercentText(
+          makeExpense(
+            id: 'pct125',
+            date: '2026-12-26',
+            createdAt: '',
+            amountChf: 80.0,
+            splitType: 'percent',
+            p1ShareChf: 10.0,
+            p2ShareChf: 70.0,
+          ),
+        ),
+        '12.5',
+      );
+      expect(
+        initialP1PercentText(
+          makeExpense(
+            id: 'full-other',
+            date: '2026-12-26',
+            createdAt: '',
+            amountChf: 10.0,
+            paidBy: 'p2',
+            splitType: 'full_other',
+            p1ShareChf: 10.0,
+            p2ShareChf: 0.0,
+          ),
+        ),
+        '100',
+      );
+    });
+
+    test('shareFor returns correct share per partner', () {
+      final e = makeExpense(
+        id: 'e1',
+        date: '2026-12-26',
+        createdAt: '',
+        amountChf: 5.50,
+        splitType: 'percent',
+        p1ShareChf: 0.55,
+        p2ShareChf: 4.95,
+      );
+      expect(e.shareFor('p1'), 0.55);
+      expect(e.shareFor('p2'), 4.95);
+    });
+  });
 }

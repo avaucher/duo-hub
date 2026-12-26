@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../state/app_state.dart';
-import 'expenses_screen.dart';
 import 'groceries_screen.dart';
 import 'tasks_screen.dart';
 
@@ -38,14 +37,22 @@ class HomeScreen extends ConsumerWidget {
           : 'You owe ${cfg.partnerBName} ${cfg.homeCurrency} ${absAmt.toStringAsFixed(2)}';
     }
 
-    final urgentGroceries =
-        snap.groceries.where((g) => !g.isDone && g.priority == 'high').toList();
-    final openGroceriesCount = snap.groceries.where((g) => !g.isDone).length;
+    final openGroceries = snap.groceries.where((g) => !g.isDone).toList()
+      ..sort((a, b) {
+        final pCmp = _prioRank(a.priority).compareTo(_prioRank(b.priority));
+        if (pCmp != 0) return pCmp;
+        return a.item.toLowerCase().compareTo(b.item.toLowerCase());
+      });
 
-    final dueTasks = snap.tasks
-        .where((t) => !t.isDone && (t.isOverdue(todayYmd) || t.isDueToday(todayYmd)))
-        .toList()
-      ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
+    final openTasks = snap.tasks.where((t) => !t.isDone).toList()
+      ..sort((a, b) {
+        if (a.dueDate.isEmpty && b.dueDate.isEmpty) {
+          return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+        }
+        if (a.dueDate.isEmpty) return 1;
+        if (b.dueDate.isEmpty) return -1;
+        return a.dueDate.compareTo(b.dueDate);
+      });
 
     final pinnedNotes = snap.notes.where((n) => n.pinned).toList();
 
@@ -54,93 +61,85 @@ class HomeScreen extends ConsumerWidget {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
         children: [
-          // Balance Card
+          // Balance Card — tapping anywhere opens the Expenses tab
           Card.filled(
             color: cs.primaryContainer,
-            child: Padding(
-              padding: const EdgeInsets.all(18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(Icons.account_balance_wallet, color: cs.onPrimaryContainer),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Shared Balance',
-                        style: Theme.of(context)
-                            .textTheme
-                            .labelLarge
-                            ?.copyWith(color: cs.onPrimaryContainer),
-                      ),
-                      const Spacer(),
-                      Text(
-                        'Total: ${cfg.homeCurrency} ${bal.totalSpentChf.toStringAsFixed(0)}',
-                        style: Theme.of(context)
-                            .textTheme
-                            .labelMedium
-                            ?.copyWith(color: cs.onPrimaryContainer),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    balanceHeadline,
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: cs.onPrimaryContainer,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => onJumpToTab(1),
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.account_balance_wallet, color: cs.onPrimaryContainer),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Shared Balance',
+                          style: Theme.of(context)
+                              .textTheme
+                              .labelLarge
+                              ?.copyWith(color: cs.onPrimaryContainer),
                         ),
-                  ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      FilledButton.tonal(
-                        onPressed: () => onJumpToTab(1),
-                        child: const Text('Expenses'),
-                      ),
-                      FilledButton.tonalIcon(
-                        onPressed: () => showTransferSheet(context, ref),
-                        icon: const Icon(Icons.swap_horiz, size: 18),
-                        label: const Text('Give / Transfer'),
-                      ),
-                      if (absAmt >= 0.01)
-                        FilledButton(
-                          onPressed: () => showSettleUpDialog(context, ref),
-                          child: const Text('Settle Up'),
-                        ),
-                    ],
-                  ),
-                ],
+                        const Spacer(),
+                        Icon(Icons.chevron_right, color: cs.onPrimaryContainer),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      balanceHeadline,
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.bold,
+                            color: cs.onPrimaryContainer,
+                          ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
 
           const SizedBox(height: 14),
 
-          // Tasks Due Today / Overdue
+          // Tasks
           _SectionHeader(
-            title: 'Tasks Due & Overdue',
-            badge: '${dueTasks.length}',
+            title: 'Tasks',
+            badge: '${openTasks.length}',
             onSeeAll: () => onJumpToTab(3),
           ),
-          if (dueTasks.isEmpty)
-            const Card.outlined(
+          if (openTasks.isEmpty)
+            Card.outlined(
               child: ListTile(
-                leading: Icon(Icons.celebration_outlined),
-                title: Text('Nothing due today or overdue'),
+                leading: const Icon(Icons.celebration_outlined),
+                title: const Text('No open tasks'),
+                onTap: () => onJumpToTab(3),
               ),
             )
           else
-            ...dueTasks.take(5).map((t) {
+            ...openTasks.take(5).map((t) {
               final overdue = t.isOverdue(todayYmd);
+              final dueToday = t.isDueToday(todayYmd);
+              final datePart = t.dueDate.isEmpty
+                  ? 'No due date'
+                  : overdue
+                      ? 'Overdue (${t.dueDate})'
+                      : dueToday
+                          ? 'Due today'
+                          : 'Due ${t.dueDate}';
               return Card.outlined(
                 child: ListTile(
                   onTap: () => showTaskDetailSheet(context, ref, t),
-                  title: Text(t.title),
+                  title: Row(
+                    children: [
+                      Expanded(child: Text(t.title)),
+                      if (t.priority == 'high')
+                        Icon(Icons.flag_rounded, size: 18, color: cs.error),
+                    ],
+                  ),
                   subtitle: Text(
-                    '${_assigneeLabel(t.assignee, cfg.partnerAName, cfg.partnerBName)} · ${overdue ? 'Overdue (${t.dueDate})' : 'Due today'}',
+                    '${_assigneeLabel(t.assignee, cfg.partnerAName, cfg.partnerBName)} · $datePart',
                     style: overdue ? TextStyle(color: cs.error, fontWeight: FontWeight.w600) : null,
                   ),
                   trailing: Checkbox(
@@ -153,24 +152,22 @@ class HomeScreen extends ConsumerWidget {
 
           const SizedBox(height: 14),
 
-          // Urgent Groceries
+          // Groceries
           _SectionHeader(
-            title: 'Urgent Groceries',
-            badge: '${urgentGroceries.length} urgent · $openGroceriesCount total',
+            title: 'Groceries',
+            badge: '${openGroceries.length}',
             onSeeAll: () => onJumpToTab(2),
           ),
-          if (urgentGroceries.isEmpty)
+          if (openGroceries.isEmpty)
             Card.outlined(
               child: ListTile(
                 leading: const Icon(Icons.shopping_basket_outlined),
-                title: Text(openGroceriesCount == 0
-                    ? 'Grocery list is empty'
-                    : '$openGroceriesCount normal/low items waiting'),
+                title: const Text('Grocery list is empty'),
                 onTap: () => onJumpToTab(2),
               ),
             )
           else
-            ...urgentGroceries.take(5).map((g) {
+            ...openGroceries.take(5).map((g) {
               final subtitleParts = [
                 if (g.store.isNotEmpty) g.store,
                 if (g.aisle.isNotEmpty) g.aisle,
@@ -179,8 +176,28 @@ class HomeScreen extends ConsumerWidget {
               return Card.outlined(
                 child: ListTile(
                   onTap: () => showGroceryDetailSheet(context, ref, g),
-                  leading: Icon(Icons.priority_high, color: cs.error),
-                  title: Text(g.qty.isNotEmpty ? '${g.item} (${g.qty})' : g.item),
+                  title: Row(
+                    children: [
+                      Expanded(
+                        child: Text(g.qty.isNotEmpty ? '${g.item} (${g.qty})' : g.item),
+                      ),
+                      if (g.priority == 'high')
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: cs.errorContainer,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            'Urgent',
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelSmall
+                                ?.copyWith(color: cs.onErrorContainer),
+                          ),
+                        ),
+                    ],
+                  ),
                   subtitle: subtitleParts.isNotEmpty ? Text(subtitleParts.join(' · ')) : null,
                   trailing: Checkbox(
                     value: g.isDone,
@@ -214,6 +231,12 @@ class HomeScreen extends ConsumerWidget {
       ),
     );
   }
+
+  static int _prioRank(String p) => switch (p) {
+        'high' => 0,
+        'normal' => 1,
+        _ => 2,
+      };
 
   static String _assigneeLabel(String assignee, String p1, String p2) => switch (assignee) {
         'p1' => p1,
